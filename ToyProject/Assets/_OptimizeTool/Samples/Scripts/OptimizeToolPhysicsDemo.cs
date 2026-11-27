@@ -48,31 +48,26 @@ namespace Common.OptimizeTool.Samples
         private Vector3[] _initialPositions;
         private Quaternion[] _initialRotations;
         private PhysicsPrefabPlayback _playback;
-#if UNITY_EDITOR
         // Whether StartRecording succeeded for the current RECORD, so its result belongs to this attempt.
         private bool _takeStarted;
-#endif
         private Transform[] _referenceSource, _referencePlayback;
         private Pose[] _referencePoses;
         private Coroutine _routine;
         private bool _running, _released;
 
+        private void OnEnable() => SetReloadCleanup(true);
+
+        /// <summary>
+        /// Editor only: destroys the playback preview before a script reload, because its managed ownership does not
+        /// survive the reload. The recorder holds reloads until its take is saved, so only playback needs this.
+        /// </summary>
+        private void SetReloadCleanup(bool registered)
+        {
 #if UNITY_EDITOR
-        private void OnEnable() => RegisterReloadCleanup();
-
-        private void RegisterReloadCleanup()
-        {
-            AssemblyReloadEvents.beforeAssemblyReload -= PrepareForAssemblyReload;
-            AssemblyReloadEvents.beforeAssemblyReload += PrepareForAssemblyReload;
-        }
-
-        private void PrepareForAssemblyReload()
-        {
-            // The recorder holds reloads until its take is saved, so only playback needs cleanup here:
-            // its managed ownership will not survive the reload.
-            DestroyPlayback();
-        }
+            AssemblyReloadEvents.beforeAssemblyReload -= DestroyPlayback;
+            if (registered) AssemblyReloadEvents.beforeAssemblyReload += DestroyPlayback;
 #endif
+        }
 
         private void Awake()
         {
@@ -88,11 +83,7 @@ namespace Common.OptimizeTool.Samples
                 _initialPositions[i] = _bodies[i].transform.localPosition;
                 _initialRotations[i] = _bodies[i].transform.localRotation;
             }
-#if UNITY_EDITOR
-            if (_savedPrefab == null)
-                _savedPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(RecordingPrefabPath);
-#endif
-            LoadRecordingReference();
+            LoadSavedRecording();
             ResetSource();
             UpdateSourceLabel();
         }
@@ -116,9 +107,9 @@ namespace Common.OptimizeTool.Samples
 
         public void Record()
         {
+            // CanRecord is false in Players, where the recorder cannot save.
             if (!CanRecord || !_demoRoot.activeInHierarchy)
                 return;
-#if UNITY_EDITOR
             StopRoutine();
             ResetSource();
             DestroyPlayback();
@@ -139,10 +130,8 @@ namespace Common.OptimizeTool.Samples
             _released = false;
             _running = true;
             _routine = StartCoroutine(RecordPhysics());
-#endif
         }
 
-#if UNITY_EDITOR
         private IEnumerator RecordPhysics()
         {
             while (_recorder.IsRecording)
@@ -183,7 +172,6 @@ namespace Common.OptimizeTool.Samples
             SetState(DemoState.Ready);
             return true;
         }
-#endif
 
         public void Compare()
         {
@@ -297,15 +285,13 @@ namespace Common.OptimizeTool.Samples
 
         private void CreatePlayback()
         {
-#if UNITY_EDITOR
             // Reset can create a preview even when this component is disabled.
-            RegisterReloadCleanup();
-#endif
+            SetReloadCleanup(true);
             DestroyPlayback();
             _playback = PhysicsPrefabPlayback.Create(_savedPrefab, _replayAnchor);
             try
             {
-                LoadRecordingReference();
+                LoadSavedRecording();
                 if (!HasRecordingReference)
                     throw new InvalidOperationException("Recording reference is required; RECORD a new take before comparing.");
                 _recordingReference.Validate(_savedPrefab.GetComponent<Animation>().clip);
@@ -324,9 +310,15 @@ namespace Common.OptimizeTool.Samples
             catch { DestroyPlayback(); throw; }
         }
 
-        private void LoadRecordingReference()
+        /// <summary>
+        /// Editor only: the take an earlier Play session saved, which the scene cannot reference yet. It loads the
+        /// recording prefab when none is assigned and the reference saved next to its clip. Players keep the serialized
+        /// references.
+        /// </summary>
+        private void LoadSavedRecording()
         {
 #if UNITY_EDITOR
+            if (_savedPrefab == null) _savedPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(RecordingPrefabPath);
             AnimationClip clip = _savedPrefab != null ? _savedPrefab.GetComponent<Animation>()?.clip : null;
             string path = clip != null ? AssetDatabase.GetAssetPath(clip) : null;
             _recordingReference = string.IsNullOrEmpty(path) ? null
@@ -413,21 +405,16 @@ namespace Common.OptimizeTool.Samples
             FreezeSource();
             if (State == DemoState.Comparing) SetState(DemoState.Ready);
             if (State != DemoState.Recording) return;
-#if UNITY_EDITOR
             // Also finish when only this component is disabled. The recorder's OnDisable may already
             // have saved if the whole hierarchy was disabled; before the take started there is no result.
             AcceptRecordingResult(_recorder.IsRecording ? _recorder.StopRecording()
                 : _takeStarted ? _recorder.Result : null);
-#endif
         }
 
         private void OnDestroy()
         {
-#if UNITY_EDITOR
-            // A disabled demo can still own a stopped preview. Keep reload cleanup
-            // registered for its lifetime so that preview cannot outlive its managed owner.
-            AssemblyReloadEvents.beforeAssemblyReload -= PrepareForAssemblyReload;
-#endif
+            // A disabled demo can still own a stopped preview, so reload cleanup stays registered until here.
+            SetReloadCleanup(false);
             DestroyPlayback();
         }
     }
