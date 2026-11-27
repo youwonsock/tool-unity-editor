@@ -38,6 +38,7 @@ namespace Common.OptimizeTool.PhysicsRecording.Editor
             AnimationClip clip = null;
             PhysicsRecordingReference reference = null;
             Scene previewScene = default;
+            List<string> createdFolders = null;
             try
             {
                 // Build everything in memory first; a failure here leaves the disk untouched.
@@ -65,7 +66,7 @@ namespace Common.OptimizeTool.PhysicsRecording.Editor
                 var outputs = new List<string> { clipPath };
                 if (legacy) outputs.Add(prefabPath);
                 if (reference != null || deleteStaleReference) outputs.Add(referencePath);
-                AssetFileTransaction.EnsureFolder(settings.Folder);
+                createdFolders = AssetFileTransaction.EnsureFolder(settings.Folder);
                 AssetFileTransaction.Execute(outputs, () =>
                 {
                     if (deleteStaleReference && !AssetDatabase.DeleteAsset(referencePath))
@@ -91,6 +92,17 @@ namespace Common.OptimizeTool.PhysicsRecording.Editor
                         throw new InvalidOperationException($"The saved reference does not belong to the saved clip: {referencePath}");
                 });
                 return new PhysicsRecordingAssets(clip, prefab, reference, built.Metrics);
+            }
+            catch
+            {
+                // Execute put the files back, so the folders this save created are empty again. A cleanup failure is
+                // only logged, so the save error stays the one reported.
+                if (createdFolders != null)
+                {
+                    try { AssetFileTransaction.RemoveEmptyFolders(createdFolders); }
+                    catch (Exception cleanup) { Debug.LogException(cleanup); }
+                }
+                throw;
             }
             finally
             {
