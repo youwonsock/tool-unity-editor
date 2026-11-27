@@ -142,16 +142,19 @@ namespace Common.TransformPath.Tests
             Assert.IsFalse(_effects.HasPending);
         }
 
-        [Test]
-        public void DueTimesWithinFloatError_RunInScheduleOrder()
+        [TestCase(STEP)]
+        [TestCase(1f / 60f)]
+        public void ALaterDueTime_RunsLaterAtAnyFrameRate_HoweverSmallTheGap(float deltaTime)
         {
-            // Two float steps apart: "second" is due a hair earlier only through rounding.
-            Run(Event("a", (1.5f * STEP + 5e-8f, Event("first")), (1.5f * STEP, Event("second"))));
+            // One float step later than "second", and listed first. Both fall due in one tick.
+            float delay = 1.5f * STEP;
+            float oneStepLater = System.BitConverter.Int32BitsToSingle(System.BitConverter.SingleToInt32Bits(delay) + 1);
+            Run(Event("a", (oneStepLater, Event("first")), (delay, Event("second"))));
 
-            Tick();
-            Tick();
+            while (_effects.HasPending)
+                _effects.Tick(deltaTime, ++_frame);
 
-            CollectionAssert.AreEqual(new[] { "a", "first", "second" }, _target.Log);
+            CollectionAssert.AreEqual(new[] { "a", "second", "first" }, _target.Log);
         }
 
         [Test]
