@@ -58,6 +58,7 @@ namespace Common.OptimizeTool.MeshOptimization.Editor
             private readonly Mesh[] _existing;
             private readonly Mesh[] _backups;
             private readonly List<string> _created = new List<string>();
+            private readonly List<string> _createdFolders = new List<string>();
 
             internal Mesh[] Saved { get; }
             internal IReadOnlyList<string> Paths => _paths;
@@ -96,7 +97,7 @@ namespace Common.OptimizeTool.MeshOptimization.Editor
                 for (int i = 0; i < _staged.Count; i++)
                 {
                     string folder = Path.GetDirectoryName(_paths[i]).Replace('\\', '/');
-                    if (ensuredFolders.Add(folder)) AssetFileTransaction.EnsureFolder(folder);
+                    if (ensuredFolders.Add(folder)) _createdFolders.AddRange(AssetFileTransaction.EnsureFolder(folder));
                     if (_existing[i] != null) Overwrite(i, undoName);
                     else Create(i, hasApply);
                 }
@@ -130,7 +131,10 @@ namespace Common.OptimizeTool.MeshOptimization.Editor
                 if (hasApply) EditorUtility.SetDirty(Saved[i]);
             }
 
-            /// <summary>Restores everything this save changed. Returns the original error followed by any rollback error.</summary>
+            /// <summary>
+            /// Restores everything this save changed, including the folders it created. Returns the original error
+            /// followed by any rollback error.
+            /// </summary>
             internal List<Exception> Rollback(Exception saveError)
             {
                 var errors = new List<Exception> { saveError };
@@ -158,6 +162,7 @@ namespace Common.OptimizeTool.MeshOptimization.Editor
                     });
                 foreach (Mesh mesh in _existing)
                     if (mesh != null) Attempt(() => AssetDatabase.SaveAssetIfDirty(mesh));
+                Attempt(() => AssetFileTransaction.RemoveEmptyFolders(_createdFolders));
                 return errors;
             }
 

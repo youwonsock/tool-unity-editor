@@ -100,17 +100,46 @@ namespace Common.OptimizeTool.Editor
                 throw new ArgumentException($"Use a simple, valid asset file name: '{name}'.");
         }
 
-        /// <summary>Creates every missing folder of a path already accepted by <see cref="ValidateFolder"/>.</summary>
-        public static void EnsureFolder(string folder)
+        /// <summary>
+        /// Creates every missing folder of a path already accepted by <see cref="ValidateFolder"/> and returns the folders
+        /// it created, outermost first, so a failed save can remove them with <see cref="RemoveEmptyFolders"/>.
+        /// </summary>
+        public static List<string> EnsureFolder(string folder)
         {
+            var created = new List<string>();
             string current = "Assets";
             string[] parts = folder.Split('/');
             for (int i = 1; i < parts.Length; i++)
             {
                 string next = current + "/" + parts[i];
-                if (!AssetDatabase.IsValidFolder(next) && string.IsNullOrEmpty(AssetDatabase.CreateFolder(current, parts[i])))
-                    throw new IOException($"Cannot create folder '{next}'.");
+                if (!AssetDatabase.IsValidFolder(next))
+                {
+                    if (string.IsNullOrEmpty(AssetDatabase.CreateFolder(current, parts[i])))
+                    {
+                        // The folders this call already made are removed; the create error is the one reported.
+                        try { RemoveEmptyFolders(created); }
+                        catch (Exception) { }
+                        throw new IOException($"Cannot create folder '{next}'.");
+                    }
+                    created.Add(next);
+                }
                 current = next;
+            }
+            return created;
+        }
+
+        /// <summary>
+        /// Deletes the folders <see cref="EnsureFolder"/> created that are still empty, innermost first. A folder that
+        /// holds anything is kept.
+        /// </summary>
+        public static void RemoveEmptyFolders(IReadOnlyList<string> created)
+        {
+            if (created == null) throw new ArgumentNullException(nameof(created));
+            for (int i = created.Count - 1; i >= 0; i--)
+            {
+                string folder = created[i];
+                if (!AssetDatabase.IsValidFolder(folder) || Directory.GetFileSystemEntries(folder).Length > 0) continue;
+                if (!AssetDatabase.DeleteAsset(folder)) throw new IOException($"Cannot remove folder '{folder}'.");
             }
         }
 
