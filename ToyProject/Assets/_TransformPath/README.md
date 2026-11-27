@@ -75,8 +75,8 @@ public sealed class TransformPathReadmeExample : MonoBehaviour
 | `TriggerEvent(setting)` | 이벤트 에셋을 지금 실행 |
 | `CancelEventEffects()` | 이벤트가 남긴 값 보간과 지연 이벤트를 취소. 현재 Speed·Duration과 상태는 그대로이고 알림도 없음 |
 
-- `TriggerEvent`(반환값 없음)를 뺀 명령은 상태나 값이 바뀌었는지를 `bool`로 반환합니다. 조건을 어기면 `InvalidOperationException`, `SetSpeed`·`SetDuration`의 값이나 `SeekSegment`의 구간 번호가 범위 밖이면 `ArgumentOutOfRangeException`이며, 예외가 나면 아무것도 바뀌지 않습니다. `Seek`·`SeekSegment`의 진행률과 `StartQueuedPlayback`의 최대 진행률은 `0..1`로 고정하고, 유한하지 않을 때만 `ArgumentOutOfRangeException`입니다. 명령은 Follower의 Awake 전에 불러도 됩니다(켜진 Follower는 그때 초기화).
-- 상태는 `State`, `Progress`(전체), `SegmentProgress`, `SegmentIndex`, `PlaybackId`로 읽습니다.
+- `TriggerEvent`(반환값 없음)를 뺀 명령은 상태나 값이 바뀌었는지를 `bool`로 반환합니다. 조건을 어기면 `InvalidOperationException`, `SetSpeed`·`SetDuration`의 값이나 `SeekSegment`의 구간 번호가 범위 밖이면 `ArgumentOutOfRangeException`, Provider나 이벤트 에셋이 null이면 `ArgumentNullException`입니다. 이벤트 에셋이 잘못되었거나(지연 이벤트의 순환, 비어 있는 EventSetting, 곡선 없는 보간) `Aggregate`에 넘긴 이동 설정의 Time Curve가 잘못되었으면 `ArgumentException`이고, 그 설정의 값이 범위 밖이면 `ArgumentOutOfRangeException`입니다. 명령이 검사해서 던지는 예외는 아무것도 바꾸지 않습니다. 모양의 `Evaluate`가 경로 중간에서 던지는 경우는 다르며, TechnicalNotes의 `PathShapeProvider` 항목에 적었습니다. `Seek`·`SeekSegment`의 진행률과 `StartQueuedPlayback`의 최대 진행률은 `0..1`로 고정하고, 유한하지 않을 때만 `ArgumentOutOfRangeException`입니다. 명령은 Follower의 Awake 전에 불러도 됩니다(켜진 Follower는 그때 초기화).
+- 상태는 `State`, `Progress`(전체), `SegmentProgress`, `SegmentIndex`, `PlaybackId`로 읽습니다. 움직이는 Follower에 다시 `Play`하면 상태가 `Moving` 그대로라 `StateChanged`가 오지 않고, 바뀐 재생의 `Completed`도 오지 않습니다. 새 재생은 `PlaybackId`로 구분합니다.
 
 | 조회와 설정 | 내용 |
 | --- | --- |
@@ -105,7 +105,7 @@ Play Mode에서는 Awake에서 스스로 빌드하고, 모양이 읽는 값을 �
 _member.StartQueuedPlayback(_manager, PathPlaybackRequest.Single(_path));
 ```
 
-`PathQueueMember`는 `PathFollower`와 같은 GameObject에 하나만 두고 그 Follower만 씁니다. 그래서 Follower 하나가 두 Queue에 들어가지 않습니다. 멤버와 그 Follower가 켜져 있을 때만 참여하고(꺼져 있으면 `StartQueuedPlayback`이 던짐), 멤버가 꺼지거나 파괴되면 Queue를 떠납니다(Follower는 제한 없이 계속 재생). Follower가 꺼지면 재생이 멈추고 다음 프레임에 `Stopped`로 빠집니다. 멤버와 Manager는 같은 Provider 인스턴스를 씁니다. `StartQueuedPlayback(request)`는 멤버의 **Manager**, 비어 있으면 그때 부모에 있는 Manager로 시작하고, 둘 다 없으면 던집니다. Manager의 **Route**에 지정한 경로는 첫 `StartQueuedPlayback`이나 첫 프레임에 빌드해 구성하므로, 런타임에 제어점을 받는 경로도 쓸 수 있습니다. 세 번째 인자로 최대 진행률을 지정하면 그 지점에서 멈추며 완료되지 않습니다. 재생 제어(Pause, Seek, Stop)는 `member.Follower`로 합니다. Seek한 멤버는 새로 출발할 때처럼 재출발 지연을 기다립니다.
+`PathQueueMember`는 `PathFollower`와 같은 GameObject에 하나만 두고 그 Follower만 씁니다. 그래서 Follower 하나가 두 Queue에 들어가지 않습니다. 멤버와 그 Follower가 켜져 있을 때만 참여하고(꺼져 있으면 `StartQueuedPlayback`이 던짐), 멤버가 꺼지거나 파괴되면 Queue를 떠납니다(Follower는 제한 없이 계속 재생). Follower가 꺼지면 재생이 멈추고 다음 프레임에 `Stopped`로 빠집니다. 멤버와 Manager는 같은 Provider 인스턴스를 씁니다. `StartQueuedPlayback(request)`는 멤버의 **Manager**, 비어 있으면 그때 부모에 있는 Manager로 시작하고, 둘 다 없으면 던집니다. Manager의 Route 항목(**Route Provider Object**)에 지정한 경로는 첫 `StartQueuedPlayback`이나 첫 프레임에 빌드해 구성하므로, 런타임에 제어점을 받는 경로도 쓸 수 있습니다. 세 번째 인자로 최대 진행률을 지정하면 그 지점에서 멈추며 완료되지 않습니다. 재생 제어(Pause, Seek, Stop)는 `member.Follower`로 합니다. Seek한 멤버는 새로 출발할 때처럼 재출발 지연을 기다립니다.
 
 | 명령 | 의미 |
 | --- | --- |
