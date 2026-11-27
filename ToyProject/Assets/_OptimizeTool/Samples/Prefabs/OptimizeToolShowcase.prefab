@@ -461,12 +461,15 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _root: {fileID: 4734283094610793970}
+  _sampleInterval: 0
   _savePath: Assets/_OptimizeTool/Samples/Settings/Generated/PhysicsRecordings
   _clipName: OptimizeToolPhysicsTake
+  _clipFormat: 0
   _overwriteExistingAssets: 1
   _saveReference: 1
   _positionTolerance: 0.005
   _rotationTolerance: 0.5
+  _omitStillTracks: 0
 --- !u!1 &1526055253964165387
 GameObject:
   m_ObjectHideFlags: 0
