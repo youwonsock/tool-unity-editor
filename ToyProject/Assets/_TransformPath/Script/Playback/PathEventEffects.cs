@@ -49,13 +49,11 @@ namespace Common.TransformPath
             public PathEventDefinition Definition;
             public float RemainingTime;
             public int StartFrame;
-            public ulong Order;
         }
 
         private readonly IPathEffectTarget _target;
         private readonly List<DelayedEvent> _delayed = new List<DelayedEvent>();
         private Blend _blend;
-        private ulong _delayedOrder;
         private int _effectsFrame;
 
         public PathEventEffects(IPathEffectTarget target)
@@ -161,12 +159,13 @@ namespace Common.TransformPath
                     Definition = entry.Definition,
                     RemainingTime = entry.Delay,
                     StartFrame = CurrentEffectsFrame(),
-                    Order = ++_delayedOrder,
                 });
             }
         }
 
-        // The earliest due event. Due times within float error are a tie, taken in schedule order.
+        // The earliest due event. The list keeps schedule order, so of equal due
+        // times the one scheduled first wins. A later due time, by however little,
+        // runs later at any frame rate.
         private bool TryTakeDueEvent(int frame, out DelayedEvent due)
         {
             int selected = -1;
@@ -175,15 +174,7 @@ namespace Common.TransformPath
                 DelayedEvent candidate = _delayed[i];
                 if (candidate.StartFrame >= frame || candidate.RemainingTime > 0f)
                     continue;
-                if (selected < 0)
-                {
-                    selected = i;
-                    continue;
-                }
-                DelayedEvent best = _delayed[selected];
-                if (Mathf.Approximately(candidate.RemainingTime, best.RemainingTime)
-                        ? candidate.Order < best.Order
-                        : candidate.RemainingTime < best.RemainingTime)
+                if (selected < 0 || candidate.RemainingTime < _delayed[selected].RemainingTime)
                     selected = i;
             }
             if (selected < 0)
@@ -231,7 +222,9 @@ namespace Common.TransformPath
             }
         }
 
-        // Effects started now carry the last tick's frame, so they begin counting on the next effects tick.
+        // Effects started now carry the last tick's frame, so they begin counting on the
+        // next effects tick. One started before this frame's tick (FixedUpdate, physics
+        // callbacks) therefore counts this frame's time too: up to a frame early.
         private int CurrentEffectsFrame() => _effectsFrame;
     }
 }
