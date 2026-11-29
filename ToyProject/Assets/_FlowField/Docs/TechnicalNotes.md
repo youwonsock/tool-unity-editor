@@ -236,7 +236,7 @@
 - 바닥·장애물·Goal·Modifier 영역 단계는 Physics 결과가 한 스냅샷이 되도록 한 프레임에 실행합니다. 그래서 `BuildPolicy`는 예산이 다 된 뒤에도 빌드 시작을 허락하고, 펌프마다 빌드를 하나만 시작합니다. 단, 풀이 중에 알린 Modifier 영역은 풀이가 끝나는 프레임에 다시 만듭니다.
 - 장애물 마스크를 다시 만들 때는 먼저 `Physics.SyncTransforms`를 한 번 합니다. 등록부도 Collider Bounds를 읽기 전에 sync하므로, Auto Sync Transforms가 꺼져 있어도 같은 프레임에 옮기고 알린 이동을 놓치지 않습니다.
 - BFS와 방향은 워커 스레드, Topology는 메인 스레드의 Burst입니다. 합성은 예산에 맞춰 나눕니다.
-- Job의 float 계산(셀 중심, 내적, 정규화, 지면 투영, 영향 반경, 단차 비교, 바뀐 칸 비교)은 `FlowFieldSurfaceJobMath`가 연산마다 float로 반올림합니다. Editor는 Burst가 Job을 컴파일하기 전이나 Burst를 끈 동안 Job을 관리 코드로 돌리는데, Mono는 이어진 float 연산을 double로 계산한 뒤 한 번만 반올림하므로 Burst와 1 ulp 다를 수 있습니다. 반올림을 적어 두면 Burst 결과는 그대로이고 Mono도 같은 비트를 내므로, 빌드와 Bake는 어느 쪽으로 돌았든 같은 값입니다. Bake 검증의 단차 연결도 같은 함수로 봅니다. Volume3D Job은 정수나 double로 계산하므로 이 규칙이 필요 없습니다.
+- Job의 float 계산(셀 중심, 내적, 정규화, 지면 투영, 영향 반경, 단차 비교, 바뀐 칸 비교)은 `FlowFieldSurfaceJobMath`가 연산마다 float로 반올림합니다. Editor는 Burst가 Job을 컴파일하기 전이나 Burst를 끈 동안 Job을 관리 코드로 돌리는데, Mono는 이어진 float 연산을 double로 계산한 뒤 한 번만 반올림하므로 Burst와 1 ulp 다를 수 있습니다. 반올림을 적어 두면 Burst 결과는 그대로이고 Mono도 같은 비트를 내므로, 빌드와 Bake는 어느 쪽으로 돌았든 같은 값입니다. Bake 검증의 단차 연결도 같은 함수로 봅니다. Volume3D Job은 거리를 정수나 double로 계산하고, float로 계산하는 것은 정수 방향의 정규화(연산 하나씩)와 단위 벡터나 0인 방향의 속도 판정뿐이라 결과가 갈리지 않으므로 이 규칙이 필요 없습니다.
 - Topology는 두 벌을 같은 Job으로 만듭니다.
   - Goal 범위 Topology는 Goal 영향 반경 안의 칸만 잇습니다. 방향 비트 d는 자기 칸, 이웃 칸, 대각선이면 양쪽 모서리 칸이 모두 영향 안일 때만 남습니다.
   - 지면 Topology는 영향과 상관없이 지면이 있고 막히지 않은 칸을 모두 잇습니다. 주체 층에 게시하고, 바뀐 칸 판정에는 넣지 않습니다.
@@ -495,7 +495,7 @@ Manager의 Obstacle Clearance, Max Slope, Max Step Height가 `Default` 유형입
 
 | 분류 | 내용 |
 | --- | --- |
-| `Gate` | 두 샘플 씬 × Bake Mode 셋의 게시 필드 해시가 기록한 기준값과 같은지와 필드 불변식(Topology가 Goal 범위 안에만 있고, Goal Topology가 지면 Topology를 Goal 영향으로 거른 것과 같음), Edit Mode Bake 결과가 커밋된 Bake Asset과 같은지, Surface Job의 float 계산이 관리 코드에서도 연산마다 반올림하는지(비트 단위), 입력 storm과 수명 storm(Play Mode, 그리고 seed를 고정한 Edit Mode) 뒤의 필드가 fresh Release·Init와 같은지 |
+| `Gate` | 두 샘플 씬 × Bake Mode 셋의 게시 필드 해시가 기록한 기준값과 같은지와 필드 불변식(Topology가 Goal 범위 안에만 있고, Goal Topology가 지면 Topology를 Goal 영향으로 거른 것과 같음), Edit Mode Bake 결과가 커밋된 Bake Asset과 같은지(모든 Job을 관리 코드로 돌린 Bake 포함, 탐침 Job으로 Burst와 관리 코드 실행을 확인), Surface Job의 float 계산이 관리 코드에서도 연산마다 반올림하는지(비트 단위), 입력 storm과 수명 storm(Play Mode, 그리고 seed를 고정한 Edit Mode) 뒤의 필드가 fresh Release·Init와 같은지 |
 | `Protocol` | 빌드 단계, 풀이 중 Stop·Release, 거부·폐기된 빌드, Default Direction 동기화, 증분 결과와 fresh 결과의 일치 |
 | `Safety` | 샘플 안전 규칙: 막힘·지면 없음·격자 밖·낙차로 향하는 움직이는 샘플이 없는지 |
 | `Obstacles` | 등록·해제·파괴·순간이동, 불확실 영역, 미등록 장애물 sweep, 격자 왕복, 한 번의 조회 상한(4,096)을 넘는 Surface2D 장애물 수(평평한 지면에서 한 번, 높낮이가 다른 지면에서 두 번 나눔, 한 칸의 조회가 상한에 닿으면 그 칸을 밝힌 Fault) |
