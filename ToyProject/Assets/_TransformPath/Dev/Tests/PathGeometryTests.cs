@@ -39,6 +39,7 @@ namespace Common.TransformPath.Tests
         [TestCase(EPathCurveType.Linear)]
         [TestCase(EPathCurveType.SplineApproximating)]
         [TestCase(EPathCurveType.SplineInterpolating)]
+        [TestCase(EPathCurveType.SplineInterpolatingCentripetal)]
         public void EveryCurve_StartsAndEndsOnItsControlPoints(EPathCurveType curve)
         {
             Vector3[] points = { Vector3.zero, new Vector3(5f, 0f, 0f), new Vector3(5f, 0f, 5f), new Vector3(0f, 2f, 5f) };
@@ -74,6 +75,7 @@ namespace Common.TransformPath.Tests
         // make a constant progress rate closer to a constant speed.
         [TestCase(EPathCurveType.SplineApproximating)]
         [TestCase(EPathCurveType.SplineInterpolating)]
+        [TestCase(EPathCurveType.SplineInterpolatingCentripetal)]
         public void SplineSpeed_GetsMoreEvenWithMoreSamples(EPathCurveType curve)
         {
             Vector3[] points = { Vector3.zero, new Vector3(2f, 0f, 0f), new Vector3(2f, 0f, 12f), new Vector3(14f, 0f, 12f) };
@@ -86,6 +88,53 @@ namespace Common.TransformPath.Tests
             Assert.LessOrEqual(deviations[1], deviations[0] + 1e-4f);
             Assert.LessOrEqual(deviations[2], deviations[1] + 1e-4f);
             Assert.Less(deviations[2], 0.01f);
+        }
+
+        // A short segment between two long ones on a straight line: the uniform
+        // curve overshoots its end and turns back, the centripetal one does not.
+        [Test]
+        public void CentripetalCatmullRom_UnevenPointsOnALine_NeverTurnBack()
+        {
+            Vector3[] points = { Vector3.zero, new Vector3(10f, 0f, 0f), new Vector3(10.5f, 0f, 0f), new Vector3(20f, 0f, 0f) };
+
+            PathPolyline uniform = Build(EPathCurveType.SplineInterpolating, 300, points);
+            Assert.Greater(CountBackwardSteps(uniform), 0, "The points no longer make the uniform curve turn back.");
+            Assert.Greater(uniform.Length, 20.5f);
+
+            PathPolyline centripetal = Build(EPathCurveType.SplineInterpolatingCentripetal, 300, points);
+            Assert.AreEqual(0, CountBackwardSteps(centripetal));
+            Assert.AreEqual(20f, centripetal.Length, 1e-3f);
+        }
+
+        [Test]
+        public void CentripetalCatmullRom_CoincidentPoints_StayFiniteAndPassEveryPoint()
+        {
+            Vector3[] points = { Vector3.zero, new Vector3(5f, 0f, 0f), new Vector3(5f, 0f, 0f), new Vector3(10f, 0f, 3f) };
+            PathPolyline polyline = Build(EPathCurveType.SplineInterpolatingCentripetal, 300, points);
+
+            for (int i = 0; i < polyline.PointCount; i++)
+                Assert.IsTrue(PathValueUtility.IsFinite(polyline.GetPoint(i)), $"Sample {i} is not finite.");
+            foreach (Vector3 point in points)
+                Assert.Less(DistanceToNearestSample(polyline, point), 1e-3f, $"No sample at {point}.");
+        }
+
+        private static int CountBackwardSteps(PathPolyline polyline)
+        {
+            int backward = 0;
+            for (int i = 1; i < polyline.PointCount; i++)
+            {
+                if (polyline.GetPoint(i).x < polyline.GetPoint(i - 1).x - 1e-4f)
+                    backward++;
+            }
+            return backward;
+        }
+
+        private static float DistanceToNearestSample(PathPolyline polyline, Vector3 point)
+        {
+            float nearest = float.MaxValue;
+            for (int i = 0; i < polyline.PointCount; i++)
+                nearest = Mathf.Min(nearest, Vector3.Distance(polyline.GetPoint(i), point));
+            return nearest;
         }
 
         // Distance covered per equal progress step, against the average step.
