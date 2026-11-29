@@ -179,24 +179,102 @@ namespace Common.FlowField
             if (!surface.TryGetHeightRange(out float minSurfaceY, out float maxSurfaceY))
                 return;
 
-            int hitCount = QueryOverlappingObstacles(
+            ScanRect(
                 grid,
-                region,
+                surface,
                 obstacleLayer,
                 minSurfaceY + centerOffset,
                 maxSurfaceY + centerOffset,
                 halfHeight,
                 clearance,
+                centerOffset,
+                cellHalfExtents,
+                destination,
+                region,
+                ref overlapBuffer,
+                ref policy);
+        }
+
+        // Marks the cells of one rect from the Colliders its query lists. A
+        // rect with too many to list is split in two along its longer side
+        // and each half queried on its own, so the cap bounds one query, not
+        // the grid. A cell's mark depends only on the Colliders its own box
+        // overlaps, and a half's query reaches every Collider its cells can,
+        // so the halves mark what one complete list would. One cell queries
+        // at its own ground height, and only a cell whose own box overlaps
+        // MaxOverlapHits Colliders still faults.
+        private static void ScanRect<TPolicy>(
+            FlowFieldGridSpace grid,
+            FlowFieldSurfaceData surface,
+            LayerMask obstacleLayer,
+            float minCenterY,
+            float maxCenterY,
+            float halfHeight,
+            float clearance,
+            float centerOffset,
+            Vector3 cellHalfExtents,
+            bool[] destination,
+            FlowFieldCellRect rect,
+            ref Collider[] overlapBuffer,
+            ref TPolicy policy)
+            where TPolicy : struct, IObstaclePolicy
+        {
+            bool singleCell = rect.MinX == rect.MaxX && rect.MinZ == rect.MaxZ;
+            if (singleCell)
+            {
+                int index = grid.ToFlatIndex(rect.MinX, rect.MinZ);
+                if (!surface.IsSurfaceValid(index))
+                    return;
+                minCenterY = maxCenterY = surface.GetCellCenter(grid, index).y + centerOffset;
+            }
+
+            int hitCount = QueryOverlappingObstacles(
+                grid,
+                rect,
+                obstacleLayer,
+                minCenterY,
+                maxCenterY,
+                halfHeight,
+                clearance,
                 ref overlapBuffer);
-            if (hitCount <= 0)
+            if (hitCount < 0)
+            {
+                if (singleCell)
+                    throw new InvalidOperationException(
+                        $"Obstacle overlap count reached the limit of {MaxOverlapHits} at cell ({rect.MinX}, {rect.MinZ}).");
+                Split(rect, out FlowFieldCellRect first, out FlowFieldCellRect second);
+                ScanRect(grid, surface, obstacleLayer, minCenterY, maxCenterY, halfHeight, clearance,
+                    centerOffset, cellHalfExtents, destination, first, ref overlapBuffer, ref policy);
+                ScanRect(grid, surface, obstacleLayer, minCenterY, maxCenterY, halfHeight, clearance,
+                    centerOffset, cellHalfExtents, destination, second, ref overlapBuffer, ref policy);
                 return;
+            }
 
             for (int hitIndex = 0; hitIndex < hitCount; hitIndex++)
             {
                 Collider obstacle = overlapBuffer[hitIndex];
                 if (policy.Accepts(obstacle))
-                    MarkCells(grid, surface, region, centerOffset, cellHalfExtents,
+                    MarkCells(grid, surface, rect, centerOffset, cellHalfExtents,
                         obstacleLayer, destination, obstacle, obstacle.bounds, ref policy);
+            }
+        }
+
+        // Two halves of a rect of more than one cell, split across its longer side.
+        private static void Split(FlowFieldCellRect rect, out FlowFieldCellRect first, out FlowFieldCellRect second)
+        {
+            first = rect;
+            second = rect;
+            if (rect.MaxX - rect.MinX >= rect.MaxZ - rect.MinZ)
+            {
+                int middle = rect.MinX + (rect.MaxX - rect.MinX) / 2;
+                first.MaxX = middle;
+                second.MinX = middle + 1;
+            }
+            else
+            {
+                int middle = rect.MinZ + (rect.MaxZ - rect.MinZ) / 2;
+                first.MaxZ = middle;
+                second.MinZ = middle + 1;
             }
         }
 
@@ -316,7 +394,8 @@ namespace Common.FlowField
             return true;
         }
 
-        // Every Collider whose query box can reach a cell of the region.
+        // Every Collider whose query box can reach a cell of the region, or -1
+        // when they are too many to list.
         private static int QueryOverlappingObstacles(
             FlowFieldGridSpace grid,
             FlowFieldCellRect region,
@@ -341,17 +420,13 @@ namespace Common.FlowField
                 (maxCenterY - minCenterY) * 0.5f + halfHeight,
                 sizeZ * 0.5f + clearance);
 
-            int count = FlowFieldOverlapUtility.OverlapBox(
+            return FlowFieldOverlapUtility.OverlapBox(
                 center,
                 halfExtents,
                 obstacleLayer,
                 ref overlapBuffer,
                 InitialOverlapCapacity,
                 MaxOverlapHits);
-            if (count < 0)
-                throw new InvalidOperationException(
-                    $"Obstacle overlap count reached the limit of {MaxOverlapHits}.");
-            return count;
         }
 
     }

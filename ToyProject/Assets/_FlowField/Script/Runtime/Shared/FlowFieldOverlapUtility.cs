@@ -12,8 +12,9 @@ namespace Common.FlowField
     {
         private const int InitialOverlapCapacity = 8;
         // The cap of the cell and step queries. A Surface2D obstacle query
-        // that reaches it faults the session; a Volume3D step falls back to
-        // per-cell checks; a single target query throws.
+        // that reaches it splits its rect, and faults the session only for one
+        // cell; a Volume3D step falls back to per-cell checks; a single target
+        // query throws.
         internal const int MaxOverlapHits = 4096;
         private const float CellQuerySkin = 0.0001f;
 
