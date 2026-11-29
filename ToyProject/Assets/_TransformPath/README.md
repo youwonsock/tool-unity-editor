@@ -6,7 +6,7 @@ Transform 제어점, Vector3 좌표, 코드로 그린 모양(`PathShapeProvider`
 | --- | --- |
 | 개발 | 유원석 (You Won Sock) · [GitHub](https://github.com/youwonsock) |
 | 환경 | Unity 2023.2.20f1, C# (샘플 표시는 URP, UGUI) |
-| 곡선 | `Linear`(제어점이 꼭짓점), `SplineApproximating` (B-Spline), `SplineInterpolating` (Catmull–Rom) |
+| 곡선 | `Linear`(제어점이 꼭짓점), `SplineApproximating` (B-Spline), `SplineInterpolating` (Catmull–Rom), `SplineInterpolatingCentripetal` (centripetal Catmull–Rom. 제어점 간격이 고르지 않아도 넘치지 않음) |
 | 이동 방식 | `TimeBased`: Duration과 TimeCurve · `SpeedBased`: 거리와 속도 |
 | 예제 | `Samples/Scenes/TransformPathSample.unity`, `Samples/Prefabs/TransformPathShowcase.prefab` |
 
