@@ -118,6 +118,80 @@ namespace Common.TransformPath.Tests
                 Assert.Less(DistanceToNearestSample(polyline, point), 1e-3f, $"No sample at {point}.");
         }
 
+        // Points within EPSILON of each other are one point for the segment between them
+        // and for its neighbours alike, so the curve keeps the shape it has when they
+        // coincide exactly. A smaller limit for neighbours bent both sides by about 0.4.
+        [TestCase(1e-6f)]
+        [TestCase(5e-6f)]
+        public void CentripetalCatmullRom_NearlyCoincidentPoints_KeepTheCoincidentShape(float gap)
+        {
+            Vector3 a = Vector3.zero;
+            Vector3 b = new Vector3(5f, 0f, 0f);
+            Vector3 c = new Vector3(10f, 0f, 3f);
+            Vector3 d = new Vector3(15f, 0f, 3f);
+            PathPolyline exact = Build(EPathCurveType.SplineInterpolatingCentripetal, 300, a, b, b, c, d);
+            PathPolyline near = Build(EPathCurveType.SplineInterpolatingCentripetal, 300,
+                a, b, b + new Vector3(0f, gap, 0f), c, d);
+
+            Assert.AreEqual(exact.PointCount, near.PointCount);
+            for (int i = 0; i < exact.PointCount; i++)
+                Assert.Less(Vector3.Distance(exact.GetPoint(i), near.GetPoint(i)), 1e-4f, $"Sample {i}.");
+        }
+
+        // The Hermite form the builder uses, against the Barry–Goldman recursion it comes
+        // from, on unevenly spaced points off a line. A sample count that is a multiple of
+        // the segment count puts every sample at a known t of a known segment.
+        [Test]
+        public void CentripetalCatmullRom_MatchesTheBarryGoldmanRecursion()
+        {
+            Vector3[] points =
+            {
+                Vector3.zero, new Vector3(4f, 0f, 1f), new Vector3(4.5f, 1f, 1.5f),
+                new Vector3(9f, 2f, -3f), new Vector3(10f, 0f, 0f),
+            };
+            const int perSegment = 20;
+            int segments = points.Length - 1;
+            PathPolyline polyline = Build(EPathCurveType.SplineInterpolatingCentripetal,
+                segments * perSegment, points);
+
+            // The builder pads each end with the reflection of its neighbour.
+            var padded = new List<Vector3> { 2f * points[0] - points[1] };
+            padded.AddRange(points);
+            padded.Add(2f * points[segments] - points[segments - 1]);
+            for (int segment = 0; segment < segments; segment++)
+            {
+                for (int step = 0; step <= perSegment; step++)
+                {
+                    Vector3 expected = BarryGoldman(
+                        padded[segment], padded[segment + 1], padded[segment + 2], padded[segment + 3],
+                        step / (float)perSegment);
+                    Vector3 actual = polyline.GetPoint(segment * perSegment + step);
+                    Assert.Less(Vector3.Distance(expected, actual), 1e-4f,
+                        $"Segment {segment}, t = {step}/{perSegment}.");
+                }
+            }
+        }
+
+        // Centripetal Catmull–Rom from its definition: knots spaced by the square root of
+        // each chord, then three rounds of linear interpolation between them.
+        private static Vector3 BarryGoldman(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float t)
+        {
+            float k0 = 0f;
+            float k1 = k0 + Mathf.Sqrt(Vector3.Distance(p0, p1));
+            float k2 = k1 + Mathf.Sqrt(Vector3.Distance(p1, p2));
+            float k3 = k2 + Mathf.Sqrt(Vector3.Distance(p2, p3));
+            float u = Mathf.Lerp(k1, k2, t);
+            Vector3 a1 = BlendByKnot(p0, p1, k0, k1, u);
+            Vector3 a2 = BlendByKnot(p1, p2, k1, k2, u);
+            Vector3 a3 = BlendByKnot(p2, p3, k2, k3, u);
+            Vector3 b1 = BlendByKnot(a1, a2, k0, k2, u);
+            Vector3 b2 = BlendByKnot(a2, a3, k1, k3, u);
+            return BlendByKnot(b1, b2, k1, k2, u);
+        }
+
+        private static Vector3 BlendByKnot(Vector3 a, Vector3 b, float ka, float kb, float u)
+            => (kb - u) / (kb - ka) * a + (u - ka) / (kb - ka) * b;
+
         private static int CountBackwardSteps(PathPolyline polyline)
         {
             int backward = 0;
