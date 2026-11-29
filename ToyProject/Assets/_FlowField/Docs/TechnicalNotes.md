@@ -55,7 +55,7 @@
 - 게시 필드 `FlowFieldField`(격자와 씬·주체·Goal 층), 조회 `FlowFieldSampler`(모드별 cell view `FlowFieldSurfaceCellView`·`FlowFieldVolumeCellView`를 조회마다 한 번 고름), 요청 보관 `FlowFieldRequestInbox`, 셀 합성 규칙 `FlowFieldVectorUtility.ApplyModifier`, 이벤트 경계 `FlowFieldExecutionBoundary`, 예산 `FlowFieldBuildScheduler`.
 - `FlowFieldBuildDriver`가 Play Mode에서 프레임마다 한 번, 다른 LateUpdate 뒤(실행 순서 30000)에 scheduler를 돌립니다. Play 세션이 시작할 때 scheduler의 정적 상태와 `FlowFieldBuildSettings.BudgetMilliseconds`를 되돌립니다. Domain reload를 꺼도 이전 Play의 값이 남지 않게 하기 위해서입니다.
 - next 셀 표식 `FlowFieldNextCell`: Default Direction(-1), 막힘(-2), 도달 불가(-3). 다음 셀이 자기 자신이면 Goal anchor입니다. 두 모드의 풀이, Bake Asset 검증, 샘플 안전 규칙이 같이 씁니다.
-- 겹침 조회 `FlowFieldOverlapUtility`: 버퍼가 차면 두 배로 늘리고 `MaxOverlapHits`(4,096)에서 멈춥니다. 상한에 닿았을 때의 처리(Fault, 셀별 검사, sweep 중단)는 호출하는 쪽이 정합니다.
+- 겹침 조회 `FlowFieldOverlapUtility`: 버퍼가 차면 두 배로 늘리고 `MaxOverlapHits`(4,096)에서 멈춥니다. 상한에 닿았을 때의 처리(Surface2D 조회 사각형 나누기, Volume3D 셀별 검사, sweep 중단)는 호출하는 쪽이 정합니다.
 - Influence Collider 규칙 `FlowFieldModifierInfluence`(`TryValidateInfluenceCollider`, `IsUsableTrigger`)는 등록부, 두 Builder, Editor가 같이 씁니다.
 - Modifier가 닿는 셀을 찾는 방식만 모드별입니다. Surface는 셀 마스크(`FlowFieldSurfaceModifierArea`)를 보관해 바뀐 영역만 다시 합성하고, Volume은 빌드마다 64셀씩 후보를 조회합니다.
 
@@ -245,7 +245,8 @@
 - 이웃 마스크는 Burst Job이 16,384셀씩 만듭니다.
 - Editor Bake는 같은 scan을 단계마다 2ms 예산으로 나눠 돌리고, 묶음은 직전 묶음의 ray당 시간으로 남은 예산에 맞게 줄입니다(최소 64개).
 - BFS가 예정된 빌드는 사전 합성을 생략하고, 완료 후 전체를 한 번 합성합니다.
-- 한 번의 조회에서 겹치는 장애물이 4,096개(`FlowFieldOverlapUtility.MaxOverlapHits`)에 이르면 Session이 Fault 납니다. 일부만 쓰면 장애물을 놓치기 때문입니다. Volume3D는 이때 셀별 검사로 넘어갑니다.
+- 장애물 마스크는 다시 만들 영역의 사각형을 한 번 조회해 Collider 목록을 얻습니다. 목록이 4,096개(`FlowFieldOverlapUtility.MaxOverlapHits`)에 이르면 사각형을 긴 변을 따라 반으로 나눠 각각 다시 조회하고, 다 담길 때까지 나눕니다. 칸의 판정은 그 칸의 상자에 겹치는 Collider만 보고, 나눈 사각형의 조회도 그 칸들에 닿는 Collider를 모두 담으므로 결과는 한 번에 모두 담은 목록과 같습니다. 그래서 격자 전체의 장애물 수에는 상한이 없습니다.
+- 한 칸까지 나눈 조회는 그 칸의 지면 높이에서 장애물 검사 상자(Clearance만큼 넓힌 셀, Obstacle Check Height)만 봅니다. 그 상자 하나에 겹치는 장애물이 4,096개에 이를 때만 Session이 Fault 납니다. 일부만 쓰면 장애물을 놓치기 때문입니다. Volume3D는 이때 셀별 검사로 넘어갑니다.
 - 특정 Collider가 한 셀에 닿는지 확인할 때(장애물 마스크, Modifier 영향 영역, Volume3D 셀별 검사)도 같은 상한을 씁니다.
 
 ## Volume3D
@@ -496,7 +497,7 @@ Manager의 Obstacle Clearance, Max Slope, Max Step Height가 `Default` 유형입
 | `Gate` | 두 샘플 씬 × Bake Mode 셋의 게시 필드 해시가 기록한 기준값과 같은지와 필드 불변식(Topology가 Goal 범위 안에만 있고, Goal Topology가 지면 Topology를 Goal 영향으로 거른 것과 같음), Edit Mode Bake 결과가 커밋된 Bake Asset과 같은지, 입력 storm과 수명 storm(Play Mode, 그리고 seed를 고정한 Edit Mode) 뒤의 필드가 fresh Release·Init와 같은지 |
 | `Protocol` | 빌드 단계, 풀이 중 Stop·Release, 거부·폐기된 빌드, Default Direction 동기화, 증분 결과와 fresh 결과의 일치 |
 | `Safety` | 샘플 안전 규칙: 막힘·지면 없음·격자 밖·낙차로 향하는 움직이는 샘플이 없는지 |
-| `Obstacles` | 등록·해제·파괴·순간이동, 불확실 영역, 미등록 장애물 sweep, 격자 왕복 |
+| `Obstacles` | 등록·해제·파괴·순간이동, 불확실 영역, 미등록 장애물 sweep, 격자 왕복, 한 번의 조회 상한(4,096)을 넘는 Surface2D 장애물 수 |
 | `World` | World 영역: lattice·겹침·경계 칸 쌍, seed 탐색(Goal 칸 seed는 추가 Goal과 같은 필드, 여러 seed는 다중 출발 탐색과 같은 걸음 수), 닿는 두 영역과 하나의 Manager가 같은 걸음 수(두 모드), 경계를 넘는 이동 주체와 경계 너머 알림의 정지, 영역 밖 Goal, 장면 스트리밍, 공유 등록, StaticBaked 영역의 World Goal, 영역 Manager의 World Goal 변경 거부, 길이 끊긴 영역(두 모드)과 경계가 막힌 영역은 필드가 없다가 길이 열리면 다시 빌드, 닿을 수 있는 영역은 다른 영역이 나가도 매 프레임 필드 유지, 꺼진 영역의 나감(World Goal과 공유 등록을 돌려주고 켜면 다시 받음), 꺼진 채 Init한 Manager는 켜질 때 들어감, 같은 칸 안의 Goal 이동은 epoch 없음, 영역이 있는 동안 lattice 편집 되돌림, 끝난 수명의 등록 실패 기록 정리, World Bake(Goal 영역을 내린 뒤 이웃이 Goal 영역을 불러왔을 때와 같은 걸음 수를 가짐, Bake에 없는 영역과 Bake가 없을 때의 직선 추정, Bake 거부, Bake에 없는 영역 경고) |
 | `Agents` | Agent 유형: Manager 설정과 같은 유형은 같은 필드, 넓은 유형은 기본 유형의 막힘을 포함하고 연결을 넘지 않음, 장애물·Goal·Modifier·켜고 끄기가 모든 유형에 닿음(핸들러가 낸 입력, 핸들러보다 먼저 닿는 기본 Goal과 셀 다시 생성 포함), 유형의 잘못된 값과 개수 변경의 Fault, 재시도가 되돌리는 놓친 장애물과 Modifier(Fault 중 바뀐 Priority 포함), 옛 세션의 유형, StaticBaked 거부 |
 | `Modifiers`, `SpaceMode` | 빌드 중 Modifier 파괴, Priority, Space Mode 편집, Fault와 재시도, scheduler 등록 |
