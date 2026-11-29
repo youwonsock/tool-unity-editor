@@ -59,7 +59,10 @@ namespace Common.TransformPath
                     GenerateSplinePath(buffer, segmentCount);
                     break;
                 case EPathCurveType.SplineInterpolating:
-                    GenerateCatmullRomPath(buffer, segmentCount);
+                    GenerateCatmullRomPath(buffer, segmentCount, false);
+                    break;
+                case EPathCurveType.SplineInterpolatingCentripetal:
+                    GenerateCatmullRomPath(buffer, segmentCount, true);
                     break;
                 default:
                     error = "Curve type is invalid.";
@@ -189,7 +192,8 @@ namespace Common.TransformPath
 
         private static void GenerateCatmullRomPath(
             PathGeometryBuildBuffer buffer,
-            int segmentCount)
+            int segmentCount,
+            bool centripetal)
         {
             PrepareControlPoints(buffer);
             int pathSegments = buffer.ControlPoints.Count - 1;
@@ -200,12 +204,13 @@ namespace Common.TransformPath
                     Mathf.FloorToInt(pathParameter),
                     pathSegments - 1);
                 float localT = pathParameter - segmentIndex;
-                buffer.BuildPoints.Add(CalculateCatmullRom(
-                    buffer.SplineControlPoints[segmentIndex],
-                    buffer.SplineControlPoints[segmentIndex + 1],
-                    buffer.SplineControlPoints[segmentIndex + 2],
-                    buffer.SplineControlPoints[segmentIndex + 3],
-                    localT));
+                Vector3 p0 = buffer.SplineControlPoints[segmentIndex];
+                Vector3 p1 = buffer.SplineControlPoints[segmentIndex + 1];
+                Vector3 p2 = buffer.SplineControlPoints[segmentIndex + 2];
+                Vector3 p3 = buffer.SplineControlPoints[segmentIndex + 3];
+                buffer.BuildPoints.Add(centripetal
+                    ? CalculateCentripetalCatmullRom(p0, p1, p2, p3, localT)
+                    : CalculateCatmullRom(p0, p1, p2, p3, localT));
             }
 
             buffer.BuildPoints[0] = buffer.ControlPoints[0];
@@ -273,6 +278,43 @@ namespace Common.TransformPath
                 + (-p0 + p2) * t
                 + (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2
                 + (-p0 + 3f * p1 - 3f * p2 + p3) * t3);
+        }
+
+        // Shortest knot interval of a neighbouring segment that still gives it a direction.
+        private const float MIN_KNOT_INTERVAL = 0.0001f;
+
+        // Centripetal Catmull–Rom (alpha 0.5): each knot interval is the square root of
+        // its chord, so short segments next to long ones neither overshoot nor loop. This
+        // is the Hermite form of the Barry–Goldman recursion, with both tangents scaled
+        // from the knot interval of this segment to the unit interval of t.
+        private static Vector3 CalculateCentripetalCatmullRom(
+            Vector3 p0,
+            Vector3 p1,
+            Vector3 p2,
+            Vector3 p3,
+            float t)
+        {
+            float chord = Vector3.Distance(p1, p2);
+            // A segment between coincident points stays on them, as a Linear edge does.
+            if (chord <= PathConstants.EPSILON)
+                return p1;
+            float dt1 = Mathf.Sqrt(chord);
+            float dt0 = Mathf.Sqrt(Vector3.Distance(p0, p1));
+            float dt2 = Mathf.Sqrt(Vector3.Distance(p2, p3));
+            // A neighbour on the same point gives no direction; it takes this segment's interval.
+            if (dt0 < MIN_KNOT_INTERVAL)
+                dt0 = dt1;
+            if (dt2 < MIN_KNOT_INTERVAL)
+                dt2 = dt1;
+
+            Vector3 m1 = ((p1 - p0) / dt0 - (p2 - p0) / (dt0 + dt1) + (p2 - p1) / dt1) * dt1;
+            Vector3 m2 = ((p2 - p1) / dt1 - (p3 - p1) / (dt1 + dt2) + (p3 - p2) / dt2) * dt1;
+            float t2 = t * t;
+            float t3 = t2 * t;
+            return (2f * t3 - 3f * t2 + 1f) * p1
+                + (t3 - 2f * t2 + t) * m1
+                + (-2f * t3 + 3f * t2) * p2
+                + (t3 - t2) * m2;
         }
 
         #endregion
