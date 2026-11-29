@@ -59,10 +59,10 @@ namespace Common.TransformPath
                     GenerateSplinePath(buffer, segmentCount);
                     break;
                 case EPathCurveType.SplineInterpolating:
-                    GenerateCatmullRomPath(buffer, segmentCount);
+                    GenerateCatmullRomPath(buffer, segmentCount, false);
                     break;
                 case EPathCurveType.SplineInterpolatingCentripetal:
-                    GenerateCentripetalCatmullRomPath(buffer, segmentCount);
+                    GenerateCatmullRomPath(buffer, segmentCount, true);
                     break;
                 default:
                     error = "Curve type is invalid.";
@@ -190,75 +190,85 @@ namespace Common.TransformPath
                 buffer.ControlPoints[buffer.ControlPoints.Count - 1];
         }
 
+        // Chords per segment that measure its length before the samples are shared out.
+        private const int LENGTH_ESTIMATE_STEPS = 16;
+
+        // As in Linear, every control point is a sample and each segment gets a share of
+        // the samples by its length, at least one, so a short segment next to long ones
+        // does not take as many samples as they do. The length is measured along the
+        // curve, so a segment that bends, or overshoots as the uniform curve does between
+        // unevenly spaced points, gets samples for the distance it really covers. Within a
+        // segment the samples are even in t. A segment that covers no distance gets none.
         private static void GenerateCatmullRomPath(
             PathGeometryBuildBuffer buffer,
-            int segmentCount)
-        {
-            PrepareControlPoints(buffer);
-            int pathSegments = buffer.ControlPoints.Count - 1;
-            for (int i = 0; i <= segmentCount; i++)
-            {
-                float pathParameter = (float)i / segmentCount * pathSegments;
-                int segmentIndex = Mathf.Min(
-                    Mathf.FloorToInt(pathParameter),
-                    pathSegments - 1);
-                float localT = pathParameter - segmentIndex;
-                buffer.BuildPoints.Add(CalculateCatmullRom(
-                    buffer.SplineControlPoints[segmentIndex],
-                    buffer.SplineControlPoints[segmentIndex + 1],
-                    buffer.SplineControlPoints[segmentIndex + 2],
-                    buffer.SplineControlPoints[segmentIndex + 3],
-                    localT));
-            }
-
-            buffer.BuildPoints[0] = buffer.ControlPoints[0];
-            buffer.BuildPoints[buffer.BuildPoints.Count - 1] =
-                buffer.ControlPoints[buffer.ControlPoints.Count - 1];
-        }
-
-        // As in Linear, every control point is a sample and each segment gets a share
-        // of the samples by its chord, at least one, so a short segment next to long
-        // ones does not take as many samples as they do. Within a segment the samples
-        // are even in t. A segment between coincident points gets none.
-        private static void GenerateCentripetalCatmullRomPath(
-            PathGeometryBuildBuffer buffer,
-            int segmentCount)
+            int segmentCount,
+            bool centripetal)
         {
             PrepareControlPoints(buffer);
             List<Vector3> points = buffer.ControlPoints;
             List<Vector3> spline = buffer.SplineControlPoints;
-            float totalDistance = 0f;
+            float totalLength = 0f;
             for (int i = 0; i < points.Count - 1; i++)
             {
-                float distance = Vector3.Distance(points[i], points[i + 1]);
-                buffer.SegmentDistances.Add(distance);
-                totalDistance += distance;
+                float length = EstimateCatmullRomLength(spline, i, centripetal);
+                buffer.SegmentDistances.Add(length);
+                totalLength += length;
             }
 
             buffer.BuildPoints.Add(points[0]);
             for (int i = 0; i < buffer.SegmentDistances.Count; i++)
             {
-                float chord = buffer.SegmentDistances[i];
-                if (chord <= PathConstants.EPSILON)
+                float length = buffer.SegmentDistances[i];
+                if (length <= PathConstants.EPSILON)
                     continue;
-                int steps = Mathf.Max(1, Mathf.RoundToInt(segmentCount * chord / totalDistance));
+                int steps = Mathf.Max(1, Mathf.RoundToInt(segmentCount * length / totalLength));
                 for (int step = 1; step < steps; step++)
-                {
-                    buffer.BuildPoints.Add(CalculateCentripetalCatmullRom(
-                        spline[i], spline[i + 1], spline[i + 2], spline[i + 3],
-                        step / (float)steps));
-                }
+                    buffer.BuildPoints.Add(EvaluateCatmullRom(spline, i, step / (float)steps, centripetal));
                 buffer.BuildPoints.Add(points[i + 1]);
             }
 
-            // Skipping a last segment between coincident points would end the samples on
-            // the point before it, so the last sample is always the last control point.
-            // With every segment skipped, TryBuild then judges the length.
+            // Skipping a last segment that covers no distance would end the samples on the
+            // point before it, so the last sample is always the last control point. With
+            // every segment skipped, TryBuild then judges the length.
             int last = buffer.BuildPoints.Count - 1;
             if (last == 0)
                 buffer.BuildPoints.Add(points[points.Count - 1]);
             else
                 buffer.BuildPoints[last] = points[points.Count - 1];
+        }
+
+        private static float EstimateCatmullRomLength(
+            List<Vector3> spline,
+            int segment,
+            bool centripetal)
+        {
+            float length = 0f;
+            Vector3 previous = spline[segment + 1];
+            for (int step = 1; step <= LENGTH_ESTIMATE_STEPS; step++)
+            {
+                Vector3 point = EvaluateCatmullRom(
+                    spline, segment, step / (float)LENGTH_ESTIMATE_STEPS, centripetal);
+                length += Vector3.Distance(previous, point);
+                previous = point;
+            }
+            return length;
+        }
+
+        // Segment i runs from control point i to i + 1; the padded list is one longer
+        // at the front, so its four points start at index i.
+        private static Vector3 EvaluateCatmullRom(
+            List<Vector3> spline,
+            int segment,
+            float t,
+            bool centripetal)
+        {
+            Vector3 p0 = spline[segment];
+            Vector3 p1 = spline[segment + 1];
+            Vector3 p2 = spline[segment + 2];
+            Vector3 p3 = spline[segment + 3];
+            return centripetal
+                ? CalculateCentripetalCatmullRom(p0, p1, p2, p3, t)
+                : CalculateCatmullRom(p0, p1, p2, p3, t);
         }
 
         private static void PrepareControlPoints(PathGeometryBuildBuffer buffer)
@@ -335,8 +345,8 @@ namespace Common.TransformPath
             float t)
         {
             float chord = Vector3.Distance(p1, p2);
-            // The builder gives a segment between coincident points no samples; this
-            // keeps the division below safe for any other caller.
+            // A segment between coincident points covers no distance, so the builder
+            // gives it no samples; this keeps the division below safe for any caller.
             if (chord <= PathConstants.EPSILON)
                 return p1;
             float dt1 = Mathf.Sqrt(chord);
