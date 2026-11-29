@@ -21,7 +21,7 @@ namespace Common.FlowField.Tests
         [Test]
         public void VolumeBake() => Check(FlowFieldPlayScene.VolumeScene);
 
-        private static void Check(string scene)
+        internal static void Check(string scene)
         {
             EditorSceneManager.OpenScene(scene, OpenSceneMode.Single);
             FlowFieldManager manager = Object.FindObjectsByType<FlowFieldManager>(FindObjectsSortMode.None)[0];

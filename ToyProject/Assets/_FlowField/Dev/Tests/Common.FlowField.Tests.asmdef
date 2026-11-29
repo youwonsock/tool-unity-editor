@@ -5,6 +5,7 @@
         "Common.FlowField",
         "Common.FlowField.Editor",
         "Common.FlowField.Tests.Fixtures",
+        "Unity.Burst",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],
