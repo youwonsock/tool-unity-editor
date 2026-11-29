@@ -46,7 +46,9 @@ namespace Common.TransformPath
         /// <summary>
         /// Centripetal Catmull–Rom: through every control point like
         /// <see cref="SplineInterpolating"/>, without overshooting or looping
-        /// within a segment when the points are unevenly spaced.
+        /// within a segment when the points are unevenly spaced. As in
+        /// <see cref="Linear"/>, every control point is a sample and each segment
+        /// gets samples by its length.
         /// </summary>
         SplineInterpolatingCentripetal = 3,
     }
