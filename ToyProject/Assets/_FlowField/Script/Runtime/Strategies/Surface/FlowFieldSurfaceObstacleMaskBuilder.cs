@@ -174,41 +174,33 @@ namespace Common.FlowField
                 return;
 
             FlowFieldSurfaceMaskArguments.ValidateObstacleBox(checkHeight, centerOffset, clearance);
-            float halfHeight = checkHeight * 0.5f;
-            Vector3 cellHalfExtents = CellHalfExtents(grid, checkHeight, clearance);
-            if (!surface.TryGetHeightRange(out float minSurfaceY, out float maxSurfaceY))
-                return;
-
             ScanRect(
                 grid,
                 surface,
                 obstacleLayer,
-                minSurfaceY + centerOffset,
-                maxSurfaceY + centerOffset,
-                halfHeight,
+                checkHeight * 0.5f,
                 clearance,
                 centerOffset,
-                cellHalfExtents,
+                CellHalfExtents(grid, checkHeight, clearance),
                 destination,
                 region,
                 ref overlapBuffer,
                 ref policy);
         }
 
-        // Marks the cells of one rect from the Colliders its query lists. A
-        // rect with too many to list is split in two along its longer side
-        // and each half queried on its own, so the cap bounds one query, not
-        // the grid. A cell's mark depends only on the Colliders its own box
+        // Marks the cells of one rect from the Colliders its query lists. The
+        // query spans only the ground heights of the rect's own cells, since a
+        // cell without ground is never blocked. A rect with too many Colliders
+        // to list is split in two along its longer side and each half queried
+        // on its own, at its own heights, so the cap bounds one query, not the
+        // grid. A cell's mark depends only on the Colliders its own box
         // overlaps, and a half's query reaches every Collider its cells can,
-        // so the halves mark what one complete list would. One cell queries
-        // at its own ground height, and only a cell whose own box overlaps
-        // MaxOverlapHits Colliders still faults.
+        // so the halves mark what one complete list would. Only a cell whose
+        // own query overlaps MaxOverlapHits Colliders still faults.
         private static void ScanRect<TPolicy>(
             FlowFieldGridSpace grid,
             FlowFieldSurfaceData surface,
             LayerMask obstacleLayer,
-            float minCenterY,
-            float maxCenterY,
             float halfHeight,
             float clearance,
             float centerOffset,
@@ -219,34 +211,28 @@ namespace Common.FlowField
             ref TPolicy policy)
             where TPolicy : struct, IObstaclePolicy
         {
-            bool singleCell = rect.MinX == rect.MaxX && rect.MinZ == rect.MaxZ;
-            if (singleCell)
-            {
-                int index = grid.ToFlatIndex(rect.MinX, rect.MinZ);
-                if (!surface.IsSurfaceValid(index))
-                    return;
-                minCenterY = maxCenterY = surface.GetCellCenter(grid, index).y + centerOffset;
-            }
+            if (!TryGetHeightRange(grid, surface, rect, out float minSurfaceY, out float maxSurfaceY))
+                return;
 
             int hitCount = QueryOverlappingObstacles(
                 grid,
                 rect,
                 obstacleLayer,
-                minCenterY,
-                maxCenterY,
+                minSurfaceY + centerOffset,
+                maxSurfaceY + centerOffset,
                 halfHeight,
                 clearance,
                 ref overlapBuffer);
             if (hitCount < 0)
             {
-                if (singleCell)
+                if (rect.MinX == rect.MaxX && rect.MinZ == rect.MaxZ)
                     throw new InvalidOperationException(
                         $"Obstacle overlap count reached the limit of {MaxOverlapHits} at cell ({rect.MinX}, {rect.MinZ}).");
                 Split(rect, out FlowFieldCellRect first, out FlowFieldCellRect second);
-                ScanRect(grid, surface, obstacleLayer, minCenterY, maxCenterY, halfHeight, clearance,
-                    centerOffset, cellHalfExtents, destination, first, ref overlapBuffer, ref policy);
-                ScanRect(grid, surface, obstacleLayer, minCenterY, maxCenterY, halfHeight, clearance,
-                    centerOffset, cellHalfExtents, destination, second, ref overlapBuffer, ref policy);
+                ScanRect(grid, surface, obstacleLayer, halfHeight, clearance, centerOffset,
+                    cellHalfExtents, destination, first, ref overlapBuffer, ref policy);
+                ScanRect(grid, surface, obstacleLayer, halfHeight, clearance, centerOffset,
+                    cellHalfExtents, destination, second, ref overlapBuffer, ref policy);
                 return;
             }
 
@@ -257,6 +243,32 @@ namespace Common.FlowField
                     MarkCells(grid, surface, rect, centerOffset, cellHalfExtents,
                         obstacleLayer, destination, obstacle, obstacle.bounds, ref policy);
             }
+        }
+
+        // The lowest and highest ground of the rect's cells; false when none has ground.
+        private static bool TryGetHeightRange(
+            FlowFieldGridSpace grid,
+            FlowFieldSurfaceData surface,
+            FlowFieldCellRect rect,
+            out float minHeight,
+            out float maxHeight)
+        {
+            minHeight = float.PositiveInfinity;
+            maxHeight = float.NegativeInfinity;
+            float[] heights = surface.Heights;
+            for (int z = rect.MinZ; z <= rect.MaxZ; z++)
+            {
+                int rowStart = grid.ToFlatIndex(rect.MinX, z);
+                int rowEnd = rowStart + (rect.MaxX - rect.MinX);
+                for (int index = rowStart; index <= rowEnd; index++)
+                {
+                    if (!surface.IsSurfaceValid(index))
+                        continue;
+                    minHeight = Math.Min(minHeight, heights[index]);
+                    maxHeight = Math.Max(maxHeight, heights[index]);
+                }
+            }
+            return minHeight <= maxHeight;
         }
 
         // Two halves of a rect of more than one cell, split across its longer side.
