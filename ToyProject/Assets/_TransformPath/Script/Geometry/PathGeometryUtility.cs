@@ -280,9 +280,6 @@ namespace Common.TransformPath
                 + (-p0 + 3f * p1 - 3f * p2 + p3) * t3);
         }
 
-        // Shortest knot interval of a neighbouring segment that still gives it a direction.
-        private const float MIN_KNOT_INTERVAL = 0.0001f;
-
         // Centripetal Catmull–Rom (alpha 0.5): each knot interval is the square root of
         // its chord, so short segments next to long ones neither overshoot nor loop. This
         // is the Hermite form of the Barry–Goldman recursion, with both tangents scaled
@@ -299,13 +296,8 @@ namespace Common.TransformPath
             if (chord <= PathConstants.EPSILON)
                 return p1;
             float dt1 = Mathf.Sqrt(chord);
-            float dt0 = Mathf.Sqrt(Vector3.Distance(p0, p1));
-            float dt2 = Mathf.Sqrt(Vector3.Distance(p2, p3));
-            // A neighbour on the same point gives no direction; it takes this segment's interval.
-            if (dt0 < MIN_KNOT_INTERVAL)
-                dt0 = dt1;
-            if (dt2 < MIN_KNOT_INTERVAL)
-                dt2 = dt1;
+            float dt0 = NeighbourKnotInterval(p0, p1, dt1);
+            float dt2 = NeighbourKnotInterval(p2, p3, dt1);
 
             Vector3 m1 = ((p1 - p0) / dt0 - (p2 - p0) / (dt0 + dt1) + (p2 - p1) / dt1) * dt1;
             Vector3 m2 = ((p2 - p1) / dt1 - (p3 - p1) / (dt1 + dt2) + (p3 - p2) / dt2) * dt1;
@@ -315,6 +307,17 @@ namespace Common.TransformPath
                 + (t3 - 2f * t2 + t) * m1
                 + (-2f * t3 + 3f * t2) * p2
                 + (t3 - t2) * m2;
+        }
+
+        // A neighbour on the same point gives no direction; it takes this segment's
+        // interval. The same EPSILON as the segment's own chord decides it, so points
+        // that are coincident for one segment are coincident for its neighbours too.
+        // Without that, a neighbour just outside a smaller limit would turn the tangent
+        // from half the chord to almost zero and bend the segment.
+        private static float NeighbourKnotInterval(Vector3 a, Vector3 b, float ownInterval)
+        {
+            float chord = Vector3.Distance(a, b);
+            return chord <= PathConstants.EPSILON ? ownInterval : Mathf.Sqrt(chord);
         }
 
         #endregion
