@@ -10,7 +10,8 @@ namespace Common.FlowField
     /// BFS and Goal directions of one Surface2D build, from the influence and
     /// topology that the Goal stage prepared. A world Goal's search starts
     /// from seeds instead of one Goal cell: each seed has a cost, and a seed
-    /// that leads across the area's border makes its cell step there.
+    /// that leads across the area's border makes its cell step there. Its
+    /// float arithmetic is <see cref="FlowFieldSurfaceJobMath"/>'s.
     /// </summary>
     [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard)]
     internal unsafe struct FlowFieldSurfaceSolveJob : IJob
@@ -19,8 +20,6 @@ namespace Common.FlowField
         private const int CancelCheckInterval = 4096;
         private const int Unreachable = int.MaxValue;
         private const byte ValidSurface = 1;
-        // Vector3.kEpsilon, the threshold of Vector3.normalized.
-        private const float NormalizeEpsilon = 0.00001f;
 
         internal const int PinnedArrayCount = 12;
         internal const int SeedArrayCount = 5;
@@ -313,37 +312,19 @@ namespace Common.FlowField
         // The step from the cell's center to the target, on the cell's ground.
         private Vector3 DirectionToward(int index, int x, int z, Vector3 target)
         {
-            Vector3 current = CellCenter(x, z, Heights[index]);
-            Vector3 step = new Vector3(target.x - current.x, target.y - current.y, target.z - current.z);
+            Vector3 step = FlowFieldSurfaceJobMath.Subtract(target, CellCenter(x, z, Heights[index]));
 
-            Vector3 normal = Normalize(Normals[index]);
-            float normalSqr = Dot(normal, normal);
+            Vector3 normal = FlowFieldSurfaceJobMath.Normalize(Normals[index]);
+            float normalSqr = FlowFieldSurfaceJobMath.Dot(normal, normal);
             if (normalSqr >= ProjectionEpsilon)
-            {
-                float dot = Dot(step, normal);
-                step = new Vector3(
-                    step.x - normal.x * dot / normalSqr,
-                    step.y - normal.y * dot / normalSqr,
-                    step.z - normal.z * dot / normalSqr);
-            }
-            return Dot(step, step) > DirectionEpsilonSqr ? Normalize(step) : Vector3.zero;
+                step = FlowFieldSurfaceJobMath.RemoveAlong(step, normal, FlowFieldSurfaceJobMath.Dot(step, normal), normalSqr);
+            return FlowFieldSurfaceJobMath.Dot(step, step) > DirectionEpsilonSqr
+                ? FlowFieldSurfaceJobMath.Normalize(step)
+                : Vector3.zero;
         }
 
         private Vector3 CellCenter(int x, int z, float height)
-            => new Vector3(
-                Origin.x + (x * CellSize + CellSize * 0.5f),
-                height,
-                Origin.z + (z * CellSize + CellSize * 0.5f));
-
-        private static float Dot(Vector3 a, Vector3 b) => a.x * b.x + a.y * b.y + a.z * b.z;
-
-        private static Vector3 Normalize(Vector3 value)
-        {
-            float length = (float)System.Math.Sqrt(Dot(value, value));
-            return length > NormalizeEpsilon
-                ? new Vector3(value.x / length, value.y / length, value.z / length)
-                : Vector3.zero;
-        }
+            => FlowFieldSurfaceJobMath.CellCenter(Origin, x, z, CellSize, height);
     }
 
     /// <summary>The topology pass of the Surface2D Goal stage.</summary>
@@ -428,7 +409,7 @@ namespace Common.FlowField
 
         public void Execute()
         {
-            float radiusSqr = Radius * Radius;
+            float radiusSqr = (float)(Radius * Radius);
             for (int z = 0; z < Depth; z++)
             for (int x = 0; x < Width; x++)
             {
@@ -436,10 +417,10 @@ namespace Common.FlowField
                 bool inside = (SurfaceFlags[index] & ValidSurface) != 0;
                 if (inside && Radius > 0f)
                 {
-                    float dx = Origin.x + (x * CellSize + CellSize * 0.5f) - Anchor.x;
-                    float dy = Heights[index] - Anchor.y;
-                    float dz = Origin.z + (z * CellSize + CellSize * 0.5f) - Anchor.z;
-                    inside = dx * dx + dy * dy + dz * dz <= radiusSqr;
+                    Vector3 offset = FlowFieldSurfaceJobMath.Subtract(
+                        FlowFieldSurfaceJobMath.CellCenter(Origin, x, z, CellSize, Heights[index]),
+                        Anchor);
+                    inside = FlowFieldSurfaceJobMath.Dot(offset, offset) <= radiusSqr;
                 }
                 Influence[index] = inside;
             }
@@ -451,7 +432,8 @@ namespace Common.FlowField
     /// face neighbors from every walkable cell, each blocked cell it reaches
     /// pointing back at the cell it came from. With CombineBlocked the first
     /// pass also writes Blocked = StaticBlocked | DynamicBlocked. The vector
-    /// arithmetic is that of Vector3 and normalized.
+    /// arithmetic is that of Vector3 and normalized, rounded as
+    /// <see cref="FlowFieldSurfaceJobMath"/> rounds it.
     /// </summary>
     [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard)]
     internal unsafe struct FlowFieldSurfaceEscapeJob : IJob
@@ -460,8 +442,6 @@ namespace Common.FlowField
         internal const int PinnedArrayCount = 9;
         private const int Unreachable = int.MaxValue;
         private const byte ValidSurface = 1;
-        // Vector3.kEpsilon, the threshold of Vector3.normalized.
-        private const float NormalizeEpsilon = 0.00001f;
 
         [NativeDisableUnsafePtrRestriction] internal bool* Blocked;
         [NativeDisableUnsafePtrRestriction] internal bool* StaticBlocked;
@@ -530,29 +510,15 @@ namespace Common.FlowField
                         continue;
 
                     Costs[neighbor] = nextCost;
-                    Vector3 from = CellCenter(x, z, Heights[current]);
-                    Vector3 to = CellCenter(nx, nz, Heights[neighbor]);
-                    var step = new Vector3(from.x - to.x, from.y - to.y, from.z - to.z);
-                    EscapeDirections[neighbor] = Dot(step, step) > DirectionEpsilonSqr ? Normalize(step) : Vector3.zero;
+                    Vector3 step = FlowFieldSurfaceJobMath.Subtract(
+                        FlowFieldSurfaceJobMath.CellCenter(Origin, x, z, CellSize, Heights[current]),
+                        FlowFieldSurfaceJobMath.CellCenter(Origin, nx, nz, CellSize, Heights[neighbor]));
+                    EscapeDirections[neighbor] = FlowFieldSurfaceJobMath.Dot(step, step) > DirectionEpsilonSqr
+                        ? FlowFieldSurfaceJobMath.Normalize(step)
+                        : Vector3.zero;
                     Queue[tail++] = neighbor;
                 }
             }
-        }
-
-        private Vector3 CellCenter(int x, int z, float height)
-            => new Vector3(
-                Origin.x + (x * CellSize + CellSize * 0.5f),
-                height,
-                Origin.z + (z * CellSize + CellSize * 0.5f));
-
-        private static float Dot(Vector3 a, Vector3 b) => a.x * b.x + a.y * b.y + a.z * b.z;
-
-        private static Vector3 Normalize(Vector3 value)
-        {
-            float length = (float)System.Math.Sqrt(Dot(value, value));
-            return length > NormalizeEpsilon
-                ? new Vector3(value.x / length, value.y / length, value.z / length)
-                : Vector3.zero;
         }
     }
 
@@ -618,12 +584,13 @@ namespace Common.FlowField
         private bool CanConnect(int left, int right)
             => (CellFlags[left] & ValidSurface) != 0
                 && (CellFlags[right] & ValidSurface) != 0
-                && System.Math.Abs(Heights[left] - Heights[right]) <= MaxStepHeight;
+                && FlowFieldSurfaceJobMath.WithinStep(Heights[left], Heights[right], MaxStepHeight);
     }
 
     /// <summary>
     /// Copies a composed region into the published field and reports whether
-    /// anything changed. The comparisons match Vector3 != and Mathf.Approximately.
+    /// anything changed. The comparisons match Vector3 != and Mathf.Approximately,
+    /// rounded as <see cref="FlowFieldSurfaceJobMath"/> rounds them.
     /// </summary>
     [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard)]
     internal unsafe struct FlowFieldSurfaceFieldCommitJob : IJob
@@ -697,16 +664,15 @@ namespace Common.FlowField
 
         private static bool Differs(Vector3 a, Vector3 b)
         {
-            float x = a.x - b.x;
-            float y = a.y - b.y;
-            float z = a.z - b.z;
-            return !(x * x + y * y + z * z < 9.99999944E-11f);
+            Vector3 difference = FlowFieldSurfaceJobMath.Subtract(a, b);
+            return !(FlowFieldSurfaceJobMath.Dot(difference, difference) < 9.99999944E-11f);
         }
 
         private bool Approximately(float a, float b)
         {
             float largest = System.Math.Max(System.Math.Abs(a), System.Math.Abs(b));
-            return System.Math.Abs(b - a) < System.Math.Max(0.000001f * largest, Epsilon * 8f);
+            return System.Math.Abs((float)(b - a))
+                < System.Math.Max((float)(0.000001f * largest), (float)(Epsilon * 8f));
         }
     }
 }

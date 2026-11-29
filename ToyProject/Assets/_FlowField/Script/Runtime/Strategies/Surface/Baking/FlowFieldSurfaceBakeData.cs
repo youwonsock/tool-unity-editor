@@ -396,7 +396,8 @@ namespace Common.FlowField
                 && right < _surfaceHeights.Length
                 && (_surfaceFlags[left] & 1) != 0
                 && (_surfaceFlags[right] & 1) != 0
-                && Mathf.Abs(_surfaceHeights[left] - _surfaceHeights[right]) <= _maxStepHeight;
+                // The neighbor mask job's rule, rounded the same way.
+                && FlowFieldSurfaceJobMath.WithinStep(_surfaceHeights[left], _surfaceHeights[right], _maxStepHeight);
 
         private int FindDirection(int from, int to)
         {
