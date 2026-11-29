@@ -38,7 +38,17 @@ namespace Common.TransformPath
     {
         Linear = 0,
         SplineApproximating = 1,
+        /// <summary>
+        /// Uniform Catmull–Rom. Unevenly spaced control points can make a segment
+        /// overshoot and turn back, even on a straight line.
+        /// </summary>
         SplineInterpolating = 2,
+        /// <summary>
+        /// Centripetal Catmull–Rom: through every control point like
+        /// <see cref="SplineInterpolating"/>, without overshooting or looping
+        /// within a segment when the points are unevenly spaced.
+        /// </summary>
+        SplineInterpolatingCentripetal = 3,
     }
 
     /// <summary>
