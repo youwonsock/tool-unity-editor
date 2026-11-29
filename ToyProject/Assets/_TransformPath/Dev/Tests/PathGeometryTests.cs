@@ -106,13 +106,15 @@ namespace Common.TransformPath.Tests
             Assert.AreEqual(20f, centripetal.Length, 1e-3f);
         }
 
-        // The segment between the coincident points gets no samples of its own, so no
-        // sample repeats the one before it.
-        [Test]
-        public void CentripetalCatmullRom_CoincidentPoints_PassEveryPointWithoutRepeatingASample()
+        // Between the coincident points the centripetal curve covers no distance and gets
+        // no samples; the uniform one loops out and back and keeps its samples for that
+        // loop. Either way no sample repeats the one before it.
+        [TestCase(EPathCurveType.SplineInterpolating)]
+        [TestCase(EPathCurveType.SplineInterpolatingCentripetal)]
+        public void InterpolatingSplines_CoincidentPoints_PassEveryPointWithoutRepeatingASample(EPathCurveType curve)
         {
             Vector3[] points = { Vector3.zero, new Vector3(5f, 0f, 0f), new Vector3(5f, 0f, 0f), new Vector3(10f, 0f, 3f) };
-            PathPolyline polyline = Build(EPathCurveType.SplineInterpolatingCentripetal, 300, points);
+            PathPolyline polyline = Build(curve, 300, points);
 
             for (int i = 0; i < polyline.PointCount; i++)
                 Assert.IsTrue(PathValueUtility.IsFinite(polyline.GetPoint(i)), $"Sample {i} is not finite.");
@@ -122,11 +124,14 @@ namespace Common.TransformPath.Tests
                 Assert.Greater(Vector3.Distance(polyline.GetPoint(i - 1), polyline.GetPoint(i)), 0f, $"Sample {i} repeats.");
         }
 
-        // As in Linear, each segment gets samples by its chord, at least one, and every
-        // control point is a sample. Shared equally, the two 0.5 m segments would take as
-        // many samples as the two 35 m ones.
-        [Test]
-        public void CentripetalCatmullRom_SharesSamplesBySegmentLength()
+        // As in Linear, each segment gets samples by its length, at least one, and every
+        // control point is a sample. The length is the one the curve covers: here the
+        // uniform curve's second 0.5 m segment overshoots and covers far more than its
+        // chord. Shared equally, the two short segments would take as many samples as
+        // the two 35 m ones.
+        [TestCase(EPathCurveType.SplineInterpolating)]
+        [TestCase(EPathCurveType.SplineInterpolatingCentripetal)]
+        public void InterpolatingSplines_ShareSamplesBySegmentLength(EPathCurveType curve)
         {
             Vector3[] points =
             {
@@ -134,18 +139,22 @@ namespace Common.TransformPath.Tests
                 new Vector3(26f, 0f, 25f), new Vector3(51f, 0f, 0f),
             };
             const int samples = 500;
-            PathPolyline polyline = Build(EPathCurveType.SplineInterpolatingCentripetal, samples, points);
+            PathPolyline polyline = Build(curve, samples, points);
 
             int[] indices = ControlPointSampleIndices(polyline, points);
+            var lengths = new float[points.Length - 1];
             float total = 0f;
-            for (int i = 0; i < points.Length - 1; i++)
-                total += Vector3.Distance(points[i], points[i + 1]);
-            for (int i = 0; i < points.Length - 1; i++)
+            for (int i = 0; i < lengths.Length; i++)
             {
-                float share = samples * Vector3.Distance(points[i], points[i + 1]) / total;
+                for (int j = indices[i] + 1; j <= indices[i + 1]; j++)
+                    lengths[i] += Vector3.Distance(polyline.GetPoint(j - 1), polyline.GetPoint(j));
+                total += lengths[i];
+            }
+            for (int i = 0; i < lengths.Length; i++)
+            {
                 int steps = indices[i + 1] - indices[i];
                 Assert.GreaterOrEqual(steps, 1, $"Segment {i}.");
-                Assert.AreEqual(share, steps, 1f, $"Segment {i}.");
+                Assert.AreEqual(samples * lengths[i] / total, steps, 1f, $"Segment {i}.");
             }
         }
 
@@ -169,11 +178,12 @@ namespace Common.TransformPath.Tests
                 Assert.Less(Vector3.Distance(exact.GetPoint(i), near.GetPoint(i)), 1e-4f, $"Sample {i}.");
         }
 
-        // The Hermite form the builder uses, against the Barry–Goldman recursion it comes
+        // The closed forms the builder uses, against the Barry–Goldman recursion they come
         // from, on unevenly spaced points off a line. Samples are even in t within a
         // segment, so a sample's place between two control points gives its t.
-        [Test]
-        public void CentripetalCatmullRom_MatchesTheBarryGoldmanRecursion()
+        [TestCase(EPathCurveType.SplineInterpolating, 0f)]
+        [TestCase(EPathCurveType.SplineInterpolatingCentripetal, 0.5f)]
+        public void InterpolatingSplines_MatchTheBarryGoldmanRecursion(EPathCurveType curve, float alpha)
         {
             Vector3[] points =
             {
@@ -181,7 +191,7 @@ namespace Common.TransformPath.Tests
                 new Vector3(9f, 2f, -3f), new Vector3(10f, 0f, 0f),
             };
             int segments = points.Length - 1;
-            PathPolyline polyline = Build(EPathCurveType.SplineInterpolatingCentripetal, 100, points);
+            PathPolyline polyline = Build(curve, 100, points);
             int[] indices = ControlPointSampleIndices(polyline, points);
 
             // The builder pads each end with the reflection of its neighbour.
@@ -195,7 +205,7 @@ namespace Common.TransformPath.Tests
                 {
                     Vector3 expected = BarryGoldman(
                         padded[segment], padded[segment + 1], padded[segment + 2], padded[segment + 3],
-                        step / (float)steps);
+                        step / (float)steps, alpha);
                     Vector3 actual = polyline.GetPoint(indices[segment] + step);
                     Assert.Less(Vector3.Distance(expected, actual), 1e-4f,
                         $"Segment {segment}, t = {step}/{steps}.");
@@ -219,14 +229,14 @@ namespace Common.TransformPath.Tests
             return indices;
         }
 
-        // Centripetal Catmull–Rom from its definition: knots spaced by the square root of
-        // each chord, then three rounds of linear interpolation between them.
-        private static Vector3 BarryGoldman(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float t)
+        // Catmull–Rom from its definition: knots spaced by each chord to the power alpha
+        // (0 uniform, 0.5 centripetal), then three rounds of linear interpolation.
+        private static Vector3 BarryGoldman(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float t, float alpha)
         {
             float k0 = 0f;
-            float k1 = k0 + Mathf.Sqrt(Vector3.Distance(p0, p1));
-            float k2 = k1 + Mathf.Sqrt(Vector3.Distance(p1, p2));
-            float k3 = k2 + Mathf.Sqrt(Vector3.Distance(p2, p3));
+            float k1 = k0 + Mathf.Pow(Vector3.Distance(p0, p1), alpha);
+            float k2 = k1 + Mathf.Pow(Vector3.Distance(p1, p2), alpha);
+            float k3 = k2 + Mathf.Pow(Vector3.Distance(p2, p3), alpha);
             float u = Mathf.Lerp(k1, k2, t);
             Vector3 a1 = BlendByKnot(p0, p1, k0, k1, u);
             Vector3 a2 = BlendByKnot(p1, p2, k1, k2, u);
