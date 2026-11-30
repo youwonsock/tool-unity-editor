@@ -1,25 +1,147 @@
 # FlowField
 
-씬의 Goal과 장애물로 셀마다 방향과 속도 배율을 계산하는 방향장 시스템입니다. 이동 주체는 자기 업데이트에서 결과를 조회해 이동에 씁니다.
+같은 목적지로 가는 이동 주체가 많을 때, 주체마다 경로를 찾는 대신 격자 전체에 "이 칸에서는 어느 쪽으로 가라"를 한 번 계산해 두는 방향장(flow field) 시스템입니다. 이동 주체는 자기 위치로 방향과 속도 배율을 조회만 합니다.
+
+- **두 공간:** 바닥을 걷는 주체용 `Surface2D`(지면 Raycast, 8방향, 경사·단차)와 나는 주체용 `Volume3D`(정육면체 셀, 26방향)를 같은 API로 다룹니다.
+- **변하는 씬:** Goal, 움직이는 장애물, 속도·방향 Modifier가 바뀌면 바뀐 영역만 다시 조회하고, 계산은 프레임 예산과 워커 스레드로 나눠 진행합니다.
+- **미리 굽기:** Editor에서 필드 전체(`StaticBaked`)나 바닥과 장애물만(`BakedBase`) Asset으로 저장해 런타임 계산을 줄입니다.
 
 | 항목 | 내용 |
 | --- | --- |
 | 개발 | 유원석 (You Won Sock) · [GitHub](https://github.com/youwonsock) · qazwsx233434@gmail.com |
 | 환경 | Unity 2023.2.20f1, C#, Burst Job (샘플 표시는 URP 16.0.6, UGUI) |
-| 공간 모드 | `Surface2D`: 바닥 표면, 8방향 · `Volume3D`: Bounds 내부 정육면체 셀, 26방향 |
-| 실행 모드 | `RuntimeDynamic`: 런타임 계산 · `StaticBaked`: Editor에서 Bake한 Asset 로드 · `BakedBase`: Bake한 바닥과 장애물 위에서 Goal과 장애물을 런타임에 계산 |
-| 규모 | Surface2D 최대 10만 셀 · Volume3D 최대 100만 셀 |
+| 예제 | `Samples/Scenes/FlowFieldSample.unity` (Surface2D, 물리 에이전트 1,000개), `FlowFieldVolume3DTest.unity` (Volume3D) |
+| 규모 | Surface2D 최대 10만 칸, Volume3D 최대 100만 칸 |
+| 테스트 | Editor 회귀 테스트 264개, 약 20분 (`Dev/Tests`), 규모 측정 약 2분 |
+| 문서 | 설정·API·실패 규칙과 구현 세부는 [TechnicalNotes.md](Docs/TechnicalNotes.md) |
 
-구현 세부는 [TechnicalNotes.md](Docs/TechnicalNotes.md)에 있습니다.
+<p align="center">
+  <img src="Docs/Images/feature-surface2d-runtime-baseline.png" alt="Surface2D: 서쪽 경사로가 막혀 물리 에이전트 1,000개가 미로를 돌아 동쪽 경사로로 가는 모습" width="56%">
+  <img src="Docs/Images/feature-volume3d-editor-full-volume.png" alt="Volume3D: Bounds 안 모든 칸의 방향이 장애물을 입체적으로 돌아 Goal로 모이는 Scene View 표시" width="36%">
+</p>
 
-## 빠른 시작
+## 결과 요약
 
-1. `Samples/Scenes/FlowFieldSample.unity`(Surface2D) 또는 `FlowFieldVolume3DTest.unity`(Volume3D)를 실행합니다. 조작법은 화면에 나옵니다. macOS 입력 소스가 한글이면 샘플의 글자 키가 동작하지 않습니다.
-2. 새 씬에서는 GameObject에 `FlowFieldManager`를 붙이고 Space Mode, Bake Bounds Local, Cell Size, Ground Layer(Surface2D), 장애물 Layer를 정합니다([Manager 설정](#manager-설정)). Manager는 회전 없이 단위 Scale로 둡니다.
-3. Scene View에서 방향장을 보려면 같은 GameObject에 `FlowFieldDisplaySettings`를 붙입니다. Manager Inspector의 "Add Display Settings" 버튼이 붙여 줍니다.
-4. Play Mode에서는 Manager가 `Awake`에서 스스로 `Init()`합니다. 설정이 잘못되면 처음 걸린 이유를 메시지로 담은 `InvalidOperationException`을 던집니다. Inspector는 같은 검사를 같은 문구로 미리 보여 줍니다.
-5. 움직이는 장애물에는 `FlowFieldDynamicObstacle`, 움직이는 Goal에는 `FlowFieldGoalTarget`을 붙입니다. FlowField는 씬을 폴링하지 않으므로 알리지 않은 변화는 반영되지 않습니다.
-6. 이동 주체에서 `TrySample()`을 호출합니다.
+| | 결과 | 조건 |
+| --- | --- | --- |
+| 조회 | `TrySample` 한 번 **약 2 µs**, 호출당 할당 없음. 격자 크기와 상관없고, 에이전트 1,000개면 FixedUpdate당 약 2 ms | 두 공간 모드, 반영 대기 중인 장애물 변화가 없을 때 |
+| Volume3D 갱신 | 100만 칸에서 Goal·장애물 이동이 **3~4프레임(50~67 ms)** 뒤 반영, 메인 스레드는 합계 약 1 ms | 60 fps, 프레임 예산 2 ms |
+| Surface2D 갱신 | 10만 칸에서 Goal·장애물 이동이 **6~12프레임(100~200 ms)** 뒤 반영, 메인 스레드는 합계 16~33 ms | 60 fps, 프레임 예산 2 ms |
+| 메모리 | Surface2D 칸당 약 190 B(10만 칸 18 MB), Volume3D 칸당 약 120 B(100만 칸 112 MB) | 다음 빌드용 예비 배열 포함 |
+| 검증 | 회귀 테스트 264개 통과. 필드 해시, Bake 결과, Burst와 관리 코드의 비트 단위 일치 포함 | Editor |
+
+수치는 Apple M4 Pro, Unity Editor에서 2026-11-30에 쟀습니다. 조건과 전체 표는 아래 [성능](#성능)에 있습니다.
+
+## 문제와 접근
+
+**문제:** 수백, 수천 개의 주체가 같은 곳으로 갈 때 주체마다 경로를 찾으면(A\*, NavMeshAgent) 비용이 주체 수에 비례하고, Goal이나 장애물이 바뀔 때마다 모두 다시 찾아야 합니다. NavMesh는 바닥 위 이동만 다루므로 나는 주체에는 다른 방법이 필요합니다.
+
+**접근:** Goal에서 거꾸로 넓혀 가는 탐색(BFS) 한 번으로 모든 칸의 다음 칸을 정해 두면, 주체가 몇 개든 조회는 칸 하나를 읽는 일입니다. `FlowFieldManager` 하나가 다음 순서로 필드를 만들고 게시합니다.
+
+1. **입력:** Goal, 장애물, Modifier의 변화는 API 호출과 컴포넌트 통지로 받습니다. 통지가 바뀐 곳을 알려 주므로 씬을 폴링하지 않습니다(선택 기능인 미등록 장애물 sweep만 주기적으로 조회합니다).
+2. **칸 만들기:** Surface2D는 `RaycastCommand` 묶음으로 바닥 높이와 법선을 얻어 경사·단차로 걸을 수 있는 칸과 이웃 연결을 정하고, Collider가 닿는 칸을 막습니다. Volume3D는 셀 상자를 `OverlapBox`로 조회합니다. 장애물이 움직이면 그 영역만 다시 조회합니다.
+3. **풀이:** Goal에서 BFS를 Burst Job으로 워커 스레드에서 돌려 칸마다 다음 칸과 방향을 정합니다.
+4. **합성:** Goal 영향 밖의 칸에는 Default Direction을 쓰고, 그 위에 Modifier(속도 배율, 방향 노이즈)를 Priority 순서로 덮습니다.
+5. **게시:** 완성된 필드만 바꿔 끼웁니다. 다음 빌드가 도는 동안에도 조회는 이전 필드로 답하고, 내용이 실제로 바뀌었을 때만 `Revision`과 `FieldChanged`가 움직입니다.
+6. **조회:** `TrySample(position)`은 게시된 값을 읽은 뒤 안전 규칙을 덮습니다. 알렸지만 아직 반영되지 않은 영역(불확실 영역)에서는 멈추고, 새로 막힌 칸 안에서는 밖으로 내보내며, 낙차나 격자 밖으로 이끄는 방향은 멈춥니다.
+
+같은 파이프라인 위에 세 가지를 더 얹었습니다.
+
+- **추가 Goal:** 여러 목적지를 두고 가장 가까운 목적지로 답합니다.
+- **Agent 유형:** 크기와 등반 능력이 다른 주체마다 다른 필드를 만듭니다.
+- **World 영역:** Additive 장면에 걸친 여러 Manager를 하나의 탐색으로 잇습니다.
+
+**한계:**
+
+- 경로는 칸 해상도의 8·26방향입니다. 경로 다듬기, 높이 보정, 주체 사이의 회피, 충돌은 이동 시스템의 몫입니다.
+- Surface2D의 바닥·장애물·Goal 범위 단계는 Physics 결과를 한 스냅샷으로 얻으려고 한 프레임에 돌므로, 큰 격자에서는 그 프레임이 예산을 넘습니다(10만 칸에서 Goal·장애물 이동 때 6~8 ms, 첫 빌드와 바닥 형상 변경 때 약 93 ms).
+- 조회는 칸마다 모든 불확실 영역과 겹치는지 확인하므로, 따로 움직이는 장애물이 많으면 조회 비용이 그 수에 비례해 늡니다(영역 8개에서 약 4~6배).
+- 장애물 변화는 그 영역만 다시 조회하지만, Goal이나 장애물이 바뀐 빌드의 풀이(BFS)는 격자 전체를 다시 돕니다.
+- 추가 Goal과 Agent 유형마다 필드 한 벌을 더 가지므로 메모리가 그 수에 비례합니다.
+
+## 설계 결정
+
+| 결정 | 이유 |
+| --- | --- |
+| 파이프라인은 Session 하나, 공간마다 다른 계산만 Builder(전략) | 두 공간 모드가 같은 수명, 상태 전이, 이벤트, 실패 규칙을 갖습니다. 동작 시나리오 테스트는 Session 수준의 상태만 읽으므로 Builder 내부를 바꿔도 그대로 씁니다 |
+| 완성된 필드만 게시하고, 교체된 배열은 다음 빌드에 재사용 | 빌드 중에도 조회가 끊기지 않고, 계속 움직이는 Goal에도 결과가 이어집니다. 큰 배열을 빌드마다 새로 할당하지 않습니다 |
+| 프로젝트 전체에 프레임 예산 하나(기본 2 ms), BFS는 워커 스레드 | Manager가 여러 개여도 메인 스레드 비용이 예산 하나를 나눠 쓰고, 가장 무거운 풀이는 메인 스레드를 막지 않습니다 |
+| 폴링 대신 통지, 반영 전까지는 그 영역에서 정지 | 바뀌지 않은 씬에 비용을 쓰지 않습니다. 옛 필드를 따라 새 장애물 쪽으로 걸어 들어가지 않습니다 |
+| Burst Job이 관리 배열에 직접 씀 (GC 핀 고정) | NativeArray에서 복사하지 않고 게시하며, 조회와 Bake는 Native 수명을 다루지 않습니다 |
+| 공간별 칸 읽기는 struct cell view, 안전 규칙은 한 벌 | 규칙 안에 공간 분기가 없고, 조회에 할당이나 박싱이 없습니다 |
+| 잘못된 설정은 Init에서 예외, 실행 중 오류는 Fault 상태 | Inspector, Bake, Init이 같은 검사(`TryValidate`)와 문구를 씁니다. 실행 중에는 예외 대신 `RequestRebuild()`로 재시도할 수 있는 상태가 됩니다 |
+| NavMesh 대신 방향장 | 같은 Goal로 가는 군중은 필드 한 번으로 모두 답하고, 바닥이 없는 3D 공간도 같은 방식으로 다룹니다. 주체마다 목적지가 다르다면 NavMesh가 맞습니다 |
+
+## 성능
+
+`Dev/Tests`의 `FlowFieldScaleBenchmark`로 2026-11-30에 지금 코드를 쟀습니다. Apple M4 Pro, Unity 2023.2.20f1 Editor Play Mode(Mono + Burst)입니다.
+
+- **씬:** 빈 씬에 상자 장애물을 seed로 흩뿌렸습니다. 모두 `RuntimeDynamic`, 1 m 칸입니다.
+- **프레임:** 런타임 드라이버를 끄고 테스트가 Scheduler를 60 fps 한 프레임마다 한 번(예산 2 ms) 진행합니다. 프레임의 나머지 시간은 워커 스레드에 남깁니다.
+- **Burst:** Job은 측정 전에 동기로 컴파일하고, 안전 검사는 켜진 Editor 기본 설정입니다.
+- **반영까지:** 입력부터 필드가 그 입력을 반영할 때까지입니다. 한 프레임은 16.7 ms이고, 진행 시간이 더 길면 그만큼입니다.
+- **집계:** 5회 반복의 중앙값입니다(첫 빌드는 3회). 가장 긴 프레임은 반복마다 가장 긴 프레임 하나를 골라 그 중앙값을 적었습니다.
+- **반복 실행:** 같은 코드로 두 번 돌려, 두 값이 다른 칸은 범위로 적었습니다. 크게 달라진 것은 Surface2D 10만 칸의 Goal·장애물 이동과 Volume3D 100만 칸의 첫 빌드입니다.
+- **Player:** Player와 IL2CPP에서는 재지 않았습니다.
+
+### 빌드와 갱신
+
+| 규모 | 상황 | 반영까지 | 메인 스레드 합계 | 가장 긴 프레임 |
+| --- | --- | ---: | ---: | ---: |
+| Surface2D 158×158 (24,964칸, 상자 75개) | 첫 빌드 | 3프레임 (56 ms) | 25 ms | 23 ms |
+| | Goal 이동 | 2프레임 (33 ms) | 3.2 ms | 2.1 ms |
+| | 등록 장애물 이동 | 3프레임 (50 ms) | 4.3~6.0 ms | 2.1~2.3 ms |
+| | 바닥 형상 변경 | 3프레임 (56 ms) | 25 ms | 23 ms |
+| Surface2D 316×316 (99,856칸, 상자 302개) | 첫 빌드 | 6프레임 (176 ms) | 101 ms | 93 ms |
+| | Goal 이동 | 9~12프레임 (150~200 ms) | 25~33 ms | 6.3~6.6 ms |
+| | 등록 장애물 이동 | 6~7프레임 (100~117 ms) | 16~23 ms | 5.6~8.2 ms |
+| | 바닥 형상 변경 | 6프레임 (176 ms) | 102 ms | 93 ms |
+| Volume3D 50³ (125,000칸, 상자 25개) | 첫 빌드 | 81~84프레임 (1.4초) | 165~168 ms | 2.2~2.4 ms |
+| | Goal 이동 | 2프레임 (33 ms) | 0.2 ms | 0.2 ms |
+| | 등록 장애물 이동 | 2프레임 (33 ms) | 0.5~0.6 ms | 0.4 ms |
+| Volume3D 100³ (1,000,000칸, 상자 200개) | 첫 빌드 | 685~742프레임 (11.4~12.4초) | 1.41~1.53초 | 2.8~3.2 ms |
+| | Goal 이동 | 3~4프레임 (50~67 ms) | 0.7 ms | 0.7 ms |
+| | 등록 장애물 이동 | 4프레임 (67 ms) | 1.1 ms | 0.7 ms |
+
+- **Volume3D:** 빌드 단계를 예산에 맞춰 나눕니다. 100만 칸에서도 한 프레임에 쓰는 시간은 3 ms 남짓이고(반복 중 최대 4.4 ms), 예산을 넘는 부분은 한 번에 나눌 수 없는 일(전체 크기 배열 하나의 할당과 복사, 게시 전 내용 비교) 때문입니다. Goal과 장애물 이동은 장애물 결과를 재사용하거나 바뀐 영역만 다시 조회하므로 몇 프레임 안에 반영되고, 격자 전체의 BFS는 워커 스레드에서 돕니다.
+- **Volume3D 첫 빌드:** 100만 칸 첫 빌드가 11~12초인 것은 모든 칸을 Physics로 조회하는 일을 메인 스레드에서 2 ms씩 나눠 하기 때문입니다. 큰 공간은 `BakedBase`나 `StaticBaked`로 구워 이 조회를 건너뜁니다.
+- **Surface2D:** 바닥, 장애물, Goal 범위 단계를 Physics 한 스냅샷으로 맞추려고 한 프레임에 돌립니다. 10만 칸에서는 Goal·장애물 이동 때 6~8 ms 프레임(예산의 3~4배, 반복 중 최대 11 ms)이 생기고, 첫 빌드와 바닥 형상 변경 때는 약 93 ms 프레임이 한 번 생깁니다. 2.5만 칸이면 그 프레임이 약 23 ms입니다. 바닥 형상 변경은 `NotifyCellsDirty`로 알릴 때만 일어납니다.
+
+### 조회 비용
+
+무작위 위치 200,000곳에서 `TrySample`의 호출당 시간(µs)입니다.
+
+| 불확실 영역 | Surface2D 10만 칸 | Volume3D 100만 칸 |
+| ---: | ---: | ---: |
+| 0 | 1.80 | 2.03 |
+| 8 | 7.26 | 11.46 |
+| 64 | 37.00 | 73.33 |
+
+- 조회는 격자 크기와 상관없습니다(2.5만 칸 1.71 µs, 10만 칸 1.80 µs).
+- 호출 20만 번 동안 관리 힙은 0~45 KB 늘었고 GC는 한 번도 돌지 않았습니다. 호출마다 16 B만 할당해도 3 MB가 늘므로, 호출당 할당은 없습니다.
+- 장애물 변화를 알리면 그 영역은 새 필드가 게시될 때까지 불확실 영역입니다. 겹치는 알림은 하나로 합쳐지므로, 영역 수는 대략 동시에 따로 움직이는 장애물 수입니다.
+- 칸을 검사할 때마다 모든 영역을 확인하므로 비용이 영역 수에 비례합니다. 장애물 8개가 계속 움직이는 씬에서 에이전트 1,000개는 FixedUpdate당 7~11 ms를 씁니다.
+- 샘플 씬(물리 에이전트 1,000개, 렌더링 포함)은 Editor Play Mode에서 약 220 fps로 돕니다(2026-11-30, 측정 테스트와 따로 잼).
+
+### 메모리
+
+| 규모 | 관리 힙 | 칸당 |
+| --- | ---: | ---: |
+| Surface2D 24,964칸 | 4.7 MB | 197 B |
+| Surface2D 99,856칸 | 18.3 MB | 192 B |
+| Volume3D 125,000칸 | 14.0 MB | 118 B |
+| Volume3D 1,000,000칸 | 111.6 MB | 117 B |
+
+- Goal 이동과 장애물 이동을 마친 뒤 Manager가 늘린 관리 힙입니다. 게시 필드, 다음 빌드가 쓸 예비 배열, Surface2D의 작업 공간을 포함합니다.
+- 추가 Goal은 Goal 층 한 벌(Surface2D는 작업 공간도), Agent 유형은 세션 한 벌을 더 가지므로 그 수만큼 늡니다.
+
+## 시작하기
+
+1. `Samples/Scenes/FlowFieldSample.unity`(Surface2D) 또는 `FlowFieldVolume3DTest.unity`(Volume3D)를 Play합니다. 조작법은 화면에 나옵니다. macOS 입력 소스가 한글이면 샘플의 글자 키가 동작하지 않습니다.
+2. 새 씬에서는 GameObject에 `FlowFieldManager`를 붙이고 Space Mode, Bake Bounds Local, Cell Size, Ground Layer(Surface2D), 장애물 Layer를 정합니다. Manager는 회전 없이 단위 Scale로 둡니다.
+3. Play Mode에서는 `Awake`가 스스로 `Init()`합니다. 설정이 잘못되면 Inspector가 미리 보여 준 것과 같은 문구로 `InvalidOperationException`을 던집니다.
+4. 움직이는 장애물에는 `FlowFieldDynamicObstacle`, 움직이는 Goal에는 `FlowFieldGoalTarget`을 붙입니다. 알리지 않은 변화는 반영되지 않습니다.
+5. 이동 주체에서 `TrySample()`을 호출합니다. Scene View에서 방향장을 보려면 Manager Inspector의 "Add Display Settings"를 누릅니다.
 
 ```csharp
 using Common.FlowField;
@@ -48,169 +170,137 @@ public sealed class FlowFieldReadmeMover : MonoBehaviour
 }
 ```
 
-`TrySample()`이 false면 결과가 아직 없거나 격자 밖이므로 멈춥니다. true여도 Goal 도착, 장애물, 안전 규칙 때문에 속도 배율이 0일 수 있습니다. 충돌, 높이 보정, Agent 간 회피는 이동 시스템이 맡습니다.
+`TrySample()`이 false면 결과가 아직 없거나 격자 밖이므로 멈춥니다. true여도 Goal 도착, 장애물, 안전 규칙 때문에 속도 배율이 0일 수 있습니다.
 
-## 컴포넌트
+## 사용법
+
+### 컴포넌트
 
 | 컴포넌트 | 하는 일 |
 | --- | --- |
-| `FlowFieldManager` | 설정을 직렬화하고 계산 세션을 가집니다(Agent 유형마다 하나). 조회(`IFlowFieldProvider`)와 입력(`IFlowFieldController`) API를 구현합니다. 끄면 결과를 버리고 멈추며(Suspended), 다시 켜면 처음부터 빌드합니다. |
-| `FlowFieldDynamicObstacle` | 켜져 있는 동안 지정한 Collider를 Manager에 등록하고, Bounds가 바뀌면 프레임당 한 번 이동을 알립니다. 끄거나 파괴하면 해제합니다. Manager나 Collider를 바꾸거나 Collider만 파괴되면 옛 등록을 해제하고, Release 뒤 다시 Init하면 스스로 다시 등록합니다. |
-| `FlowFieldGoalTarget` | 켜져 있는 동안 자기 위치를 Manager의 Goal로 정하고(Influence Radius 포함), 움직이거나 반경이 바뀌면 다시 정합니다. 끄면 자기가 정한 Goal이 아직 Manager의 Goal일 때만 지웁니다. 여러 target이 한 Manager를 가리키면 마지막에 알린 target의 Goal이 쓰입니다. |
-| `FlowFieldSpeedModifier` | 영향 영역 안 셀의 속도 배율에 Speed Multiplier를 곱합니다. 기본 Priority는 100입니다. |
-| `FlowFieldNoiseModifier` | 영향 영역 안 셀의 방향을 위치마다 고정된 각도(최대 Max Angle Degrees, Spatial Frequency, Seed)만큼 돌립니다. 기본 Priority는 200입니다. |
-| `FlowFieldWorld` (Asset) | Manager들을 영역으로 묶습니다. 같은 Space Mode·Cell Size·lattice의 영역은 격자가 닿는 곳에서 이어지고, Additive로 불러온 장면에 걸쳐도 됩니다. World Goal과 공유 등록 API를 가집니다. Inspector의 Bake는 Bake Goals를 열린 장면의 모든 영역에 걸쳐 미리 탐색합니다. Project 창의 Create > FlowField > World로 만듭니다. |
-| `FlowFieldDisplaySettings` | Manager와 같은 GameObject에 두는 Scene View 표시 옵션입니다(Show Field, Volume3D의 FullVolume·Slice 표시). 계산은 바꾸지 않고, 없으면 Scene View에 방향장을 그리지 않습니다. |
+| `FlowFieldManager` | 설정을 직렬화하고 계산 세션을 가집니다. 조회(`IFlowFieldProvider`)와 입력(`IFlowFieldController`) API를 구현합니다. 끄면 결과를 버리고 멈추며, 다시 켜면 처음부터 빌드합니다 |
+| `FlowFieldDynamicObstacle` | 켜져 있는 동안 지정한 Collider를 등록하고, Bounds가 바뀌면 프레임당 한 번 이동을 알립니다 |
+| `FlowFieldGoalTarget` | 켜져 있는 동안 자기 위치를 Goal로 정하고, 움직이면 다시 정합니다 |
+| `FlowFieldSpeedModifier`, `FlowFieldNoiseModifier` | Trigger Collider 안 칸의 속도 배율을 곱하거나, 방향을 위치마다 고정된 각도로 돌립니다. Priority가 낮은 것부터 합성합니다 |
+| `FlowFieldWorld` (Asset) | Manager들을 영역으로 묶어 격자가 닿는 곳에서 잇습니다. World Goal과 영역을 넘는 장애물·Modifier 등록을 맡습니다 |
+| `FlowFieldDisplaySettings` | Scene View 표시 옵션입니다. 계산은 바꾸지 않습니다 |
 
-- `FlowFieldDynamicObstacle`과 `FlowFieldGoalTarget`은 `StaticBaked` Manager에서 아무것도 하지 않습니다. 장애물과 Goal이 Bake한 그대로이기 때문입니다.
-- 두 Modifier는 Flow Field Manager, Influence Collider, Priority를 지정합니다. Influence Collider는 Trigger여야 하고 MeshCollider면 Convex여야 합니다. 같은 Manager 안에서 Priority는 서로 달라야 하며(같으면 등록이 거부되고 Inspector가 경고합니다), 낮은 값부터 합성합니다.
+### 런타임 API
 
-## Manager 설정
+`FlowFieldManager`가 `IFlowFieldController`(입력)와 그 기반인 `IFlowFieldProvider`(조회)를 구현합니다. 이동 시스템은 `IFlowFieldProvider`만 받으면 됩니다. 명령은 입력을 받아 두기만 하고, 계산은 Scheduler가 프레임마다 진행합니다.
 
-Inspector는 그룹마다 제목을 달고, 지금 Space Mode가 읽지 않는 그룹은 숨깁니다.
-
-| 그룹 | 필드 | 내용 |
-| --- | --- | --- |
-| Grid | Bake Bounds Local | Manager 위치 기준의 월드 축 정렬 영역입니다. Surface2D는 XZ가 격자, Y가 바닥 ray 범위이고, Volume3D는 전체를 셀로 채웁니다. Scene View 핸들로 셀 단위에 맞춰 옮기거나 크기를 바꿉니다. |
-| | Cell Size | 셀 한 변의 길이입니다. Inspector가 계산한 격자 크기와 셀 수를 보여 줍니다. |
-| Surface (Surface2D만) | Ground Layer | 바닥 ray가 맞히는 Layer입니다. |
-| | Max Slope | 걸을 수 있는 최대 경사(0–89도)입니다. |
-| | Max Step Height | 이웃 칸으로 오르내릴 수 있는 최대 높이 차입니다. |
-| | Obstacle Check Height, Obstacle Check Center Offset | 셀 위에서 장애물을 찾는 상자의 높이와, 바닥에서 그 상자 중심까지의 높이입니다. |
-| Obstacles | Layer | 장애물 Collider의 Layer입니다. Trigger는 무시합니다. |
-| | Clearance | 장애물 검사를 셀 밖으로 넓히는 거리입니다. |
-| | Sweep Unregistered | 등록하지 않은 장애물을 주기적으로 찾아 반영합니다([런타임 API](#런타임-api)). `StaticBaked`에서는 켤 수 없습니다. |
-| | Sweep Interval | sweep 간격입니다(unscaled 초, 0은 프레임마다). |
-| Additional Agent Types | Name, Clearance, Max Slope, Max Step Height | 위 설정(`Default` 유형) 밖의 주체 유형입니다(최대 2개). 유형마다 자기 Clearance와 Surface2D의 Max Slope·Max Step Height로 따로 빌드한 필드를 가지고, `TryGetAgentType(name, out type)`으로 찾은 유형으로 조회합니다. 개수와 이름은 `Release()` 뒤에 바꿉니다. `StaticBaked`에서는 쓸 수 없고, `BakedBase`에서는 Bake 대신 장면을 scan합니다. 규칙은 [TechnicalNotes](Docs/TechnicalNotes.md#agent-유형) |
-| Flow | Default Direction | Goal이 없거나 Goal 영향 밖인 셀의 방향입니다. |
-| | Goal Influence Radius | 0이면 격자 전체가 Goal로 흐르고, 양수면 Goal 중심의 그 반경 구 안만 Goal로 흐릅니다. 영향 안에서 Goal로 갈 길이 없는 셀은 멈춥니다. |
-| (그룹 없음) | World | 이 Manager가 영역이 될 `FlowFieldWorld`입니다. 격자 원점이 world의 lattice 위에 있어야 하고 다른 영역과 겹치면 안 됩니다. `Release()` 뒤에만 바꿉니다 |
-| (그룹 없음) | Goal Transform | Init과 Bake가 한 번 읽는 초기 Goal입니다. 이후 이동은 `SetGoal()`이나 `FlowFieldGoalTarget`으로 알립니다. |
-| Mode | Space Mode | `Surface2D` 또는 `Volume3D`입니다. Play 중 세션이 초기화돼 있거나 Faulted인 동안 잠기므로 `Release()` 뒤에 바꿉니다. |
-| | Bake Mode | `RuntimeDynamic`, `StaticBaked`, `BakedBase` 중 하나입니다. Play 중에는 잠깁니다. |
-| | Surface / Volume | Bake Mode가 Asset을 쓸 때만 보이는 Bake Asset 칸입니다. [Bake](#bake)가 채웁니다. |
-
-- Play 중 Inspector에서 값을 바꾸면 바로 다시 빌드하고, 값이 잘못되면 세션이 Fault가 됩니다.
-- Goal Influence Radius를 Play 중 바꾸면 Goal Transform에서 온 Goal에만 반영됩니다. `SetGoal()`로 정한 반경은 그 Goal에만 쓰이고 이 값을 바꾸지 않습니다.
-- Release는 `SetGoal()`로 정한 Goal을 지우므로, 다음 Init은 Goal Transform을 다시 읽습니다(없으면 Goal 없이 시작합니다).
-
-## Bake
-
-`StaticBaked`와 `BakedBase`는 Editor에서 미리 계산한 Bake Asset을 읽습니다. `StaticBaked`는 Physics와 BFS 없이 필드 전체를 로드하고, `BakedBase`는 바닥과 장애물 막힘만 가져와 Goal과 장애물 변화를 런타임에 계산합니다.
-
-1. 씬을 저장합니다. 저장하지 않은 씬에서는 "Save the scene before baking."으로 실패합니다.
-2. Manager의 Bake Mode를 `StaticBaked`나 `BakedBase`로 둡니다. `RuntimeDynamic`에는 Bake 버튼이 없습니다.
-3. Edit Mode에서 Manager Inspector의 "Bake / ReBake FlowField"를 누릅니다. 메뉴 "Tools/FlowField/Bake All Managers In Open Scenes"는 열린 씬에서 Bake Asset을 쓰는 Manager를 차례로 모두 Bake합니다. 진행 중에는 Inspector의 "Cancel Bake"나 진행 창으로 취소합니다.
-4. Bake는 Asset을 씬 옆, 씬 이름의 폴더(`<씬 폴더>/<씬 이름>/`)에 만들고 Manager의 Surface 또는 Volume 칸에 연결합니다. 이 Manager가 Bake한 Asset이 이미 연결돼 있으면 그 Asset을 덮어씁니다.
-
-- Bake는 시작 전에 Init과 같은 설정 검사를 합니다. Bake Asset 자체와 `StaticBaked`의 `Sweep Unregistered` 금지만 빼고 검사하며, 통과하지 못하면 버튼이 꺼지고 Asset을 쓰지 않습니다.
-- Bake 도중 설정이 바뀌거나 Play Mode에 들어가면 Bake를 멈추고 기존 Asset을 그대로 둡니다.
-- Bake에 들어가는 설정(격자, Manager 위치, Surface 설정, Obstacle Layer·Clearance)이나 장면의 바닥·장애물을 바꾸면 다시 Bake합니다. `StaticBaked`는 Goal(Goal Transform 위치, Goal Influence Radius)을 바꿔도 다시 Bake합니다. 맞지 않는 Asset은 Inspector와 `Init()`이 같은 문구로 거부합니다.
-- Asset의 `HasCurrentFormat`이 false면 지금 코드가 읽지 않는 형식이므로 다시 Bake합니다.
-- Clear Bake는 Manager의 참조만 지우고 Asset 파일은 남깁니다. 씬을 옮기거나 씬·Manager 이름을 바꾼 뒤 참조가 빈 채로 Bake하면 새 경로에 Asset을 만들고 원래 경로의 Asset은 남으므로, 필요 없으면 직접 지웁니다.
-- Asset은 자기를 Bake한 Manager를 기억합니다. 복제한 Manager를 Bake하면 원래 Asset을 덮어쓰지 않고 자기 Asset을 새로 만들어 연결합니다.
-- **World Bake:** `FlowFieldWorld` Asset의 Bake Goals에 위치를 넣고, 그 world의 장면을 모두 Additive로 연 Edit Mode에서 world Inspector의 "Bake"를 누릅니다. 열린 장면의 영역 Manager마다 Agent 유형별로 Physics에서 칸을 만들고(RuntimeDynamic처럼), Bake Goal마다 Play와 같은 World Goal 탐색을 돌려 각 영역 바깥 경계 칸의 걸음 수를 Asset에 저장합니다. Play에서 World Goal이 Bake Goal과 같은 칸에 있고 그 칸을 품은 영역을 불러오지 않았으면, 불러온 영역은 직선 추정 대신 Bake한 걸음 수로 경계까지 이끕니다. 장면을 바꾸거나 영역을 더하면 다시 Bake합니다(world Inspector가 Bake에 없는 열린 영역을 경고합니다). World의 Space Mode·Cell Size·Lattice Origin을 바꾼 Bake는 쓰지 않습니다. 장면이나 Manager의 Bake Asset은 바꾸지 않습니다.
-- `BakedBase`는 장애물 변화(등록·해제·이동·영역 알림)가 닿은 영역만 Physics로 다시 조회하므로, Bake 때 막혔던 자리도 옮긴 장애물이면 풀립니다. 그러나 Bake 뒤 아무도 지켜보지 않을 때 옮긴 장면 장애물(등록 전이나 알리지 않은 이동)은 모르므로 Bake 때 자리가 막힌 채 남습니다. `Sweep Unregistered`를 켜면 새 자리는 반영되고, Volume3D는 Bake 때 자리도 풉니다. 장면 장애물을 Editor에서 옮겼다면 다시 Bake합니다.
-
-## 런타임 API
-
-`FlowFieldManager`가 `IFlowFieldController`(입력)와 그 기반인 `IFlowFieldProvider`(조회)를 구현합니다. 이동 시스템은 `IFlowFieldProvider`만 받으면 됩니다. 명령이 돌아와도 계산이 끝난 것은 아닙니다.
-
-| 상황 | 호출 |
+| 하는 일 | 호출 |
 | --- | --- |
-| 결과 읽기 | `TrySample(position, out sample)`. `sample`은 `Direction`, `SpeedMultiplier`, `SurfaceNormal`, `HasSurface`, `HasCell`을 줍니다. 예외로 받으려면 `Sample()`. 상태는 `State`, `IsReady`, `IsRebuilding`, `IsFaulted`, `LastError`, `TryGetFieldInfo()`로 봅니다 |
-| 결과 변화 알림 | `FieldChanged`, `StateChanged`. `FieldChanged`와 `Revision`은 게시 내용(추가 Goal과 추가 Agent 유형 포함)이 실제로 바뀔 때만 바뀌고, Space Mode를 바꿔도 `Revision`은 이어서 셉니다. 핸들러 안에서 모든 명령을 쓸 수 있습니다 |
-| Goal 변경 | `SetGoal(FlowFieldGoalRequest.Position(position, radius))` 또는 `FlowFieldGoalRequest.Target(transform, radius)`, 지우기는 `FlowFieldGoalRequest.None`. 또는 `FlowFieldGoalTarget`. 장애물 결과를 재사용하고, 마지막에 정한 Goal이 쓰입니다 |
-| 추가 Goal | `AddGoal(FlowFieldGoalKind.Shared 또는 Group, FlowFieldGoalRequest.Position(position, radius))`이 돌려준 핸들로 `TrySample(position, handle, out sample)`, `IsGoalReady(handle)`, `SetGoal(handle, request)`, `RemoveGoal(handle)`. `TrySampleNearestShared(position, out sample, out handle)`은 걸음 수가 가장 적은 `Shared` Goal로 답합니다. 기본 Goal과 같은 바닥·장애물·Modifier를 쓰고 기본 Goal 필드 다음에 빌드됩니다. `StaticBaked`는 받지 않습니다. 규칙은 [TechnicalNotes](Docs/TechnicalNotes.md#추가-goal) |
-| Agent 유형 | `TryGetAgentType(name, out type)`으로 찾은 유형을 `TrySample(position, type, out sample)`, `IsAgentTypeReady(type)`, `TrySample(position, handle, type, out sample)`, `IsGoalReady(handle, type)`, `TrySampleNearestShared(position, type, out sample, out handle)`에 넘깁니다. 유형을 받지 않는 호출과 `State`는 `Default` 유형입니다. 입력은 모든 유형에 적용됩니다 |
-| World 영역 | `world.AddGoal(kind, FlowFieldGoalRequest.Position(position))`의 핸들을 `world.TrySample(position, handle, out sample)`이나 각 영역 Manager의 `TrySample(position, handle, ...)`로 읽습니다. 이동 주체는 영역 경계를 넘어 따라가고, 불러오지 않은 영역의 Goal은 경계로 이끕니다(World Bake가 그 칸을 탐색했으면 Bake한 길로, 아니면 직선 추정으로). 영역을 넘는 장애물과 Modifier는 `world.RegisterDynamicObstacle()`, `world.RegisterVectorModifier()`로 한 번 등록합니다. `world.TryGetArea(position, out manager)`. Goal에 닿을 길이 없는 영역은 영역들을 덮는 Manager 하나처럼 모든 칸이 멈추는 필드를 갖고(`IsGoalReady` true, `TrySample`은 속도 0), 끈 Manager는 불러오지 않은 장면처럼 world에서 나갔다가 켜면 다시 들어옵니다. 규칙은 [TechnicalNotes](Docs/TechnicalNotes.md#world-영역) |
-| 움직이는 장애물 | `RegisterDynamicObstacle(collider)` → 움직일 때마다 `NotifyDynamicObstacleMoved(collider)` → `UnregisterDynamicObstacle(collider)`. `FlowFieldDynamicObstacle`이 이 셋을 대신합니다. 파괴된 Collider 등록은 "Cannot register a destroyed Collider." |
-| 장애물 영역 알림 (`RuntimeDynamic`, `BakedBase`) | `NotifyObstacleRegionDirty(bounds)`. 이전과 현재 Bounds의 합집합을 넘깁니다. 유한하지 않은 Bounds는 `ArgumentOutOfRangeException`("Bounds must be finite.") |
-| 바닥 형상 변경 (`RuntimeDynamic`) | `NotifyCellsDirty()`. 바닥(Volume3D는 모든 셀)과 장애물을 모두 다시 조회합니다. 진행 중인 빌드는 버리지 않고, 다음 빌드가 바닥을 다시 조회합니다 |
-| 다시 빌드 | `RequestRebuild()`. 실행 중인 세션은 장애물을 모두 다시 조회하고, 격자와 Surface 설정이 그대로면 Surface2D 바닥은 다시 scan하지 않습니다. `RuntimeDynamic`에서 Play 중 Manager를 옮긴 뒤 부르면 새 격자로 처음부터 다시 만듭니다. `BakedBase`는 Bake 막힘에서 다시 시작해 Init 뒤 바뀐 영역과 등록 장애물 영역만 다시 조회합니다. 꺼 둔 Manager에서는 검사만 하고 켤 때 빌드합니다. Faulted 세션에서는 바닥까지 처음부터 다시 빌드하는 재시도입니다([실패 규칙](#실패-규칙)) |
-| 모드 변경 | `Release()` → `SetSpaceMode()` → `Init()`. Release는 등록, `SetGoal()`의 Goal, 추가 Goal을 지웁니다. `FlowFieldDynamicObstacle`, `FlowFieldGoalTarget`, Modifier 컴포넌트는 스스로 다시 붙지만, `RegisterDynamicObstacle()`·`RegisterVectorModifier()`로 직접 등록한 것과 `SetGoal()`의 Goal은 다시 등록하고 정합니다 |
-| 직접 구현한 Modifier | `RegisterVectorModifier()`, 값·Priority·영역이 바뀔 때 `NotifyModifierChanged()`, `UnregisterVectorModifier()`. 구현 규칙은 [TechnicalNotes](Docs/TechnicalNotes.md#modifier) |
-| 격자 안 위치 | `ClampPositionToGrid()`, 예외 없이 쓰려면 `TryClampPositionToGrid()`. 마지막 요청의 Grid로 맞추며, Surface2D는 X·Z만 맞춥니다 |
-| 빌드 예산 | `FlowFieldBuildSettings.BudgetMilliseconds`. 프로젝트 전체가 프레임마다 나눠 쓰는 메인 스레드 시간(기본 2ms)이고, Play 세션이 시작할 때 기본값으로 돌아갑니다. 0 이하·NaN·무한대는 `ArgumentOutOfRangeException` |
-| Bake Asset 형식 | `asset.HasCurrentFormat`. 지원 형식은 `FlowFieldSurfaceBakeData.SupportedFormatVersion`, `FlowFieldVolumeBakeData.SupportedFormatVersion` |
+| 조회 | `TrySample(position, out sample)` → `Direction`, `SpeedMultiplier`, `SurfaceNormal`. 상태는 `State`, `IsReady`, `IsRebuilding`, `IsFaulted`, 변화는 `FieldChanged`, `StateChanged`, `Revision` |
+| Goal | `SetGoal(FlowFieldGoalRequest.Position(position, radius))`, `FlowFieldGoalRequest.Target(transform)`, `FlowFieldGoalRequest.None` |
+| 추가 Goal | `AddGoal(kind, request)`의 핸들로 `TrySample(position, handle, out sample)`, `TrySampleNearestShared(position, out sample, out handle)` |
+| Agent 유형 | `TryGetAgentType(name, out type)`의 유형으로 `TrySample(position, type, out sample)` |
+| 장애물 | `RegisterDynamicObstacle` → `NotifyDynamicObstacleMoved` → `UnregisterDynamicObstacle`. 등록하지 않은 변화는 `NotifyObstacleRegionDirty(bounds)` |
+| Modifier | `RegisterVectorModifier`, `NotifyModifierChanged`, `UnregisterVectorModifier` (`IFlowFieldVectorModifier`를 직접 구현할 수 있음) |
+| 다시 빌드와 수명 | `RequestRebuild()`(Fault 재시도 포함), `NotifyCellsDirty()`(바닥 형상 변경), `Release()` → `SetSpaceMode()` → `Init()` |
+| 빌드 예산 | `FlowFieldBuildSettings.BudgetMilliseconds` (기본 2 ms, 프로젝트 전체) |
 
-- **알리기:** 기본으로 FlowField는 씬을 폴링하지 않습니다. 변경은 위 API와 FlowField 컴포넌트의 통지로만 들어옵니다. 알린 그 프레임부터 영향 영역(Bounds를 셀 크기와 Clearance만큼 넓힌 곳)은 새 결과가 게시될 때까지 속도 0입니다. 격자에 닿지 않는 변경은 다시 빌드하지 않고 등록만 유지합니다. Auto Sync Transforms가 꺼져 있어도 Transform을 옮긴 프레임에 알리면 됩니다.
-- **Sweep Unregistered:** 켜면 Session이 Sweep Interval마다 Obstacle Layer를 조회해, 등록하지 않은 Collider가 생기거나 움직이거나 사라진 영역을 `NotifyObstacleRegionDirty()`처럼 다시 빌드합니다. 조회마다 Bounds 전체의 `OverlapBox`와 `Physics.SyncTransforms` 비용이 듭니다. Bake와 Edit Mode 미리보기는 sweep하지 않습니다.
-- **sweep 켜고 끄기:** Surface2D는 장애물 전체를 다시 scan하고(그동안 필드 전체가 속도 0), Volume3D는 지금 필드를 그대로 쓰면서 다음 빌드에서 모든 셀을 다시 조회합니다. Collider가 65,536개에 이르면 경고를 남기고, sweep 설정(켜기, 조회 범위, Layer)이 바뀌거나 Release할 때까지 그 세션의 sweep을 멈춥니다.
+Manager 설정 항목, Bake 절차, API마다의 세부 동작, 상태마다 각 호출이 돌려주는 값과 예외 문구는 TechnicalNotes의 [사용 규칙](Docs/TechnicalNotes.md#사용-규칙)에 있습니다.
 
-## 실패 규칙
+### Bake
 
-두 공간 모드가 같은 규칙을 따릅니다. 아래 표의 "명령"은 `SetGoal`, `NotifyCellsDirty`, `NotifyObstacleRegionDirty`, `RegisterDynamicObstacle`, `UnregisterDynamicObstacle`, `NotifyDynamicObstacleMoved`, `RegisterVectorModifier`, `UnregisterVectorModifier`, `NotifyModifierChanged`, `RequestRebuild`, `AddGoal`, 핸들을 받는 `SetGoal`, `RemoveGoal`입니다. `Init`, `Release`, `SetSpaceMode`는 표 아래에 적습니다.
+1. Bake Mode를 `StaticBaked`나 `BakedBase`로 두고 씬을 저장합니다.
+2. Edit Mode에서 Manager Inspector의 "Bake / ReBake FlowField"(또는 `Tools/FlowField/Bake All Managers In Open Scenes`)를 누릅니다.
+3. 씬 옆 `<씬 이름>/` 폴더에 Asset을 만들고 Manager에 연결합니다.
 
-| 상태 | `TrySample` | `Sample` | `TryClampPositionToGrid` | `ClampPositionToGrid` | 명령 |
-| --- | --- | --- | --- | --- | --- |
-| 초기화 전, `Release()` 뒤 | false | `InvalidOperationException` ① | false | `InvalidOperationException` ① | `InvalidOperationException` ① |
-| Faulted | false | `InvalidOperationException` ② | false | `InvalidOperationException` ② | `InvalidOperationException` ②. `Unregister*`와 `RemoveGoal`은 받고 bool을 돌려주며, `RequestRebuild`는 재시도합니다 |
-| 결과 없음 (첫 빌드, 다시 켠 뒤, 재시도 뒤, Grid 변경 뒤, 비활성) | false | `InvalidOperationException` ③ | true, 최신 Grid로 맞춤 | 최신 Grid로 맞춤 | 받습니다 |
-| 좌표 NaN·무한대 | false | `ArgumentOutOfRangeException` ④ | false | `ArgumentOutOfRangeException` ④ | — |
-| 격자 밖 | false | `ArgumentOutOfRangeException` ⑤ | true, 가장 가까운 격자 안 위치 | 가장 가까운 격자 안 위치 | — |
-
-메시지: ① "FlowFieldManager is not initialized." ② "FlowFieldManager is faulted. Call RequestRebuild() to retry."(InnerException = 원인) ③ "FlowField session is not ready." ④ "Position must be finite." ⑤ "Position is outside the FlowField grid."
-
-- **추가 Goal:** `AddGoal`은 Goal이 없는 요청(`FlowFieldGoalRequest.None`)에 `ArgumentException`, 정의되지 않은 종류에 `ArgumentOutOfRangeException`을 던집니다. 이 Manager의 Goal을 가리키지 않는 핸들은 `SetGoal`·`RemoveGoal`이 false, `TrySample`·`IsGoalReady`가 false입니다. World Goal 핸들은 영역 Manager로 읽기만 하고, `SetGoal`·`RemoveGoal`은 `InvalidOperationException`("A world Goal changes only through its FlowFieldWorld: call FlowFieldWorld.SetGoal or RemoveGoal.")을 던집니다. 추가 Goal의 `TrySample`은 기본 `TrySample`처럼 예외를 던지지 않습니다.
-- **판정 순서:** `Sample()`은 수명(초기화 전·Faulted) → 결과 없음 → 좌표 NaN·무한대 → 격자 밖 순서로, `ClampPositionToGrid()`는 수명 → 좌표 NaN·무한대 순서로 봅니다. 그래서 초기화했지만 결과가 없을 때 NaN을 넘기면 `Sample()`은 ③, `ClampPositionToGrid()`는 ④를 던집니다. `TrySample()`과 `TryClampPositionToGrid()`는 어떤 상태에서도 예외를 던지지 않고, `IsReady`가 true면 격자 안 유한 좌표의 `TrySample()`은 성공합니다.
-- **`Init()`:** Play Mode에서만 받습니다(Edit Mode에서는 "FlowFieldManager.Init runs only in Play Mode. In Edit Mode, use Bake and the Scene View preview."). 같은 모드로 이미 초기화됐으면 아무것도 하지 않고, Faulted면 ②를 던집니다.
-- **`Release()`, `SetSpaceMode()`:** `Release()`는 초기화 전이나 이미 Release한 뒤에 부르면 조용히 돌아옵니다. `SetSpaceMode()`는 초기화 전과 `Release()` 뒤에만 받고, 초기화됐거나 Faulted면 "FlowField Space Mode can only change after Release and before Init."을 던집니다. Inspector에서 Space Mode를 바꿔 둔 채 초기화된 세션에 `Init()`을 불러도 같은 예외입니다.
-- **잘못된 설정:** `Init()`과 실행 중인 세션의 `RequestRebuild()`는 처음 걸린 이유를 담은 `InvalidOperationException`을 호출자에게 던지고 세션을 바꾸지 않습니다. Play 중 Inspector 편집, `SetGoal()`, `NotifyCellsDirty()`는 예외 대신 세션을 Fault로 만듭니다. 이때 새 Goal은 남아 재시도가 그 Goal로 빌드합니다.
-- **Fault 재시도:** 원인을 고친 뒤 `RequestRebuild()`를 부르면 세션을 처음부터(Surface2D 바닥 포함) 다시 빌드하고, 등록한 장애물과 Modifier는 유지합니다. Fault 중에 Space Mode를 바꿔 두었으면 세션을 건드리지 않고 Space Mode 잠금 예외를 던집니다. 재시도가 다시 실패하면 세션은 다시 Fault가 되고 그 예외를 호출자에게 던집니다. 꺼 둔 Manager는 Fault만 풀고 켤 때 빌드합니다. Fault 중에 끈 `FlowFieldDynamicObstacle`과 `FlowFieldGoalTarget`은 재시도 결과에 남지 않습니다. `Release()`도 Fault 세션을 받습니다.
-- **Bake 모드:** `StaticBaked`에서 `SetGoal`, `AddGoal`, `NotifyCellsDirty`, `NotifyObstacleRegionDirty`, `RegisterDynamicObstacle`, `NotifyDynamicObstacleMoved`는 `InvalidOperationException`("... is not allowed in StaticBaked mode.")을 던지고, `UnregisterDynamicObstacle`은 false를 돌려줍니다. `BakedBase`는 `NotifyCellsDirty`만 거부합니다.
-- **Bake 자리:** Bake Asset을 쓰는 Manager는 Bake 자리에 묶이므로, 옮기면 `RequestRebuild()`가 예외를 던지고 `BakedBase`는 다음 `SetGoal()`도 Fault를 냅니다. 되돌린 뒤 `RequestRebuild()`로 재시도합니다.
-- **Modifier의 Fault:** Modifier 컴포넌트 자체가 Fault면 Manager 재빌드로 풀리지 않습니다. Modifier를 끈 채 그 컴포넌트의 `Release()` → 값 수정 → `Init()` 순서로 복구한 뒤 다시 켭니다.
-
-## 다른 프로젝트로 옮기기
-
-- `Assets/_FlowField/Script/` 폴더를 `.meta`와 함께 복사합니다. 시스템(`Common.FlowField`)과 에디터(`Common.FlowField.Editor`) 어셈블리가 들어 있습니다.
-- 패키지: Burst(1.8.13), Collections(1.4.0), Mathematics(1.2.6), Physics 모듈. 괄호는 이 프로젝트가 쓰는 버전입니다.
-- `Samples/`(샘플 씬·스크립트)와 `Dev/`(회귀 테스트)는 옮기지 않아도 됩니다. 샘플을 옮기면 URP, UGUI와 레이어 8번 `FlowFieldGround`, 9번 `FlowFieldObstacle`, 10번 `FlowFieldAgent`가 필요합니다. 씬이 레이어를 번호로 저장하므로 번호도 같아야 합니다.
-- 시스템은 폴더 위치에 기대지 않습니다. Bake Asset은 씬 옆에 만들어집니다.
-
-## 구조
-
-<img src="Docs/Images/flowfield-uml.png" alt="FlowField 요청부터 조회까지의 핵심 흐름" width="40%">
-
-<sub>PlantUML 원본: [Docs/flowfield-uml.puml](Docs/flowfield-uml.puml)</sub>
-
-<img src="Docs/Images/flowfield-structure.png" alt="FlowField 주요 타입의 구조" width="80%">
-
-<sub>PlantUML 원본: [Docs/flowfield-structure.puml](Docs/flowfield-structure.puml)</sub>
-
-- **Manager**는 직렬화 설정과 Unity 콜백을 맡고, 설정 스냅샷(`FlowFieldManagerConfig`)과 공개 API 호출을 Session에 넘깁니다.
-- **Session**(`FlowFieldSession`)은 두 공간 모드가 같이 쓰는 파이프라인입니다. 수명, 이벤트, 빌드 루프, 등록부, 실패 규칙이 한 벌이고, 모드마다 다른 계산만 Builder(`FlowFieldSurfaceBuilder`, `FlowFieldVolumeBuilder`)가 맡습니다. Builder는 Session을 참조하지 않고 `IFlowFieldBuildHost`로 등록부를 읽으며, 시작한 빌드를 객체(`IFlowFieldBuild`)로 Session에 넘깁니다. 완성된 결과만 게시하므로 다음 빌드 중에도 이전 결과를 읽습니다. 게시 필드는 씬(지면)·주체(막힘)·Goal(내비게이션) 세 층으로 나뉩니다.
-- **조회**(`FlowFieldSampler`)는 조회마다 모드별 cell view를 하나 골라 게시 값을 읽고, 두 모드 공통의 샘플 안전 규칙을 같은 view로 적용합니다.
-- **Scheduler**(`FlowFieldBuildScheduler`)는 프로젝트 전체에서 프레임당 하나의 예산으로 세션들을 돌아가며 진행합니다. Volume3D의 모든 단계와 Surface2D의 합성은 예산에 맞춰 나뉘고, 풀이(BFS)는 워커 스레드에서 돕니다. Surface2D의 바닥·장애물·Goal·Modifier 영역 단계는 Physics 결과를 한 스냅샷으로 얻으려고 예산과 상관없이 한 프레임에 돌므로, 그 프레임은 예산을 넘을 수 있습니다.
-- **Execution Boundary**(`FlowFieldExecutionBoundary`)는 이벤트를 가장 바깥 작업이 끝난 뒤 전달합니다. Modifier 코드(`Observe`, `CaptureSnapshot`, `Modify`)는 작업 안에서 실행되고, 그 안에서 부른 등록·해제·`NotifyModifierChanged`만 작업 뒤로 미루며 다른 명령은 예외를 던집니다.
-
-## 기능
-
-**베이킹:** 씬을 미리 계산해 Asset으로 저장합니다. `StaticBaked` 런타임은 Physics와 BFS 없이 로드하고 Default Direction과 Modifier만 로드 뒤 합성합니다. `BakedBase`는 같은 Asset에서 바닥과 장애물 막힘만 가져오고 Goal은 BFS로 다시 풉니다.
+`StaticBaked`는 Physics와 BFS 없이 필드 전체를 로드하고, Default Direction과 Modifier만 로드한 뒤 합성합니다. `BakedBase`는 바닥과 장애물 막힘만 가져와 Goal과 장애물 변화는 런타임에 계산합니다.
 
 <p align="center">
   <img src="Docs/Images/feature-staticbaked-surface.png" alt="Surface2D StaticBaked 로드 결과" width="48%">
   <img src="Docs/Images/feature-staticbaked-volume.png" alt="Volume3D StaticBaked 로드 결과" width="48%">
 </p>
 
-**Surface2D:** 바닥 Raycast로 높이와 법선을 얻고, 경사·단차·장애물 조건을 반영해 Goal로 향하는 흐름을 만듭니다. 오른쪽은 Goal과 장애물을 바꾼 화면입니다.
+## 화면
+
+**Surface2D:** 왼쪽은 Goal과 장애물을 바꾼 뒤의 흐름, 오른쪽은 Scene View의 방향장 미리보기입니다. 표시 표본을 줄여도 계산 해상도는 바뀌지 않습니다.
 
 <p align="center">
-  <img src="Docs/Images/feature-surface2d-runtime-baseline.png" alt="Surface2D 기본 실행 화면" width="48%">
   <img src="Docs/Images/feature-surface2d-runtime-rebuild.png" alt="Surface2D Goal·장애물 변경 후 화면" width="48%">
+  <img src="Docs/Images/feature-surface2d-editor-overview.png" alt="Surface2D Scene View 방향장 미리보기" width="48%">
 </p>
 
-**Volume3D:** Bounds 전체를 정육면체 셀로 나눠 비행 주체가 장애물을 입체적으로 우회하게 합니다. 코너가 막힌 대각선 이동은 막습니다. 오른쪽은 Gate와 Goal 높이를 바꾼 화면입니다.
+**Volume3D:** 왼쪽은 비행 에이전트 64개의 기본 실행, 오른쪽은 Gate와 Goal 높이를 바꾼 뒤입니다. 코너가 막힌 대각선 이동은 막습니다.
 
 <p align="center">
   <img src="Docs/Images/feature-volume3d-runtime-baseline.png" alt="Volume3D 기본 64 Agent 실행 화면" width="48%">
   <img src="Docs/Images/feature-volume3d-runtime-gate.png" alt="Volume3D Gate·Goal 높이 변경 후 화면" width="48%">
 </p>
 
-**Editor 시각화:** Scene View에서 방향장을 확인합니다. 표시 표본을 줄여도 계산 해상도는 바뀌지 않습니다.
+## 테스트
 
-<p align="center">
-  <img src="Docs/Images/feature-surface2d-editor-overview.png" alt="Surface2D Scene View 방향장 미리보기" width="48%">
-  <img src="Docs/Images/feature-volume3d-editor-full-volume.png" alt="Volume3D FullVolume Scene View 방향장" width="48%">
-</p>
+`Window > General > Test Runner`의 EditMode에서 `Common.FlowField.Tests`를 실행합니다(264개, 약 20분). 시나리오가 샘플 씬을 열고 Play Mode에 직접 들어가므로, Enter Play Mode Options의 도메인·씬 다시 불러오기가 꺼져 있어야 합니다(이 프로젝트의 설정).
+
+| 분류 | 확인하는 것 |
+| --- | --- |
+| `Gate` | 두 샘플 씬 × Bake Mode 셋의 필드 해시가 기준값과 같은지, Edit Mode Bake 결과가 커밋된 Asset과 같은지, Burst와 관리 코드의 float 결과가 비트 단위로 같은지, 입력·수명 storm 뒤의 필드가 새로 만든 필드와 같은지 |
+| `Protocol`, `SpaceMode` | 빌드 단계, 풀이 중 Stop·Release, 거부·폐기된 빌드, 증분 결과와 새 결과의 일치, Space Mode 편집과 Fault 재시도 |
+| `Safety` | 움직이는 샘플이 막힘, 지면 없음, 격자 밖, 낙차로 향하지 않는지 |
+| `Obstacles`, `Modifiers` | 등록·해제·파괴·순간이동, 불확실 영역, 미등록 장애물 sweep, 한 번의 조회 상한(4,096)을 넘는 장애물 수, Modifier Priority |
+| `Goal`, `Agents`, `World` | 추가 Goal, Agent 유형, World 영역의 경계 걸음 수와 장면 스트리밍, World Bake |
+| `EditorBake` | Editor 미리보기, Bake 거부·대상·복제·다시 Bake |
+
+- 규칙으로 정할 수 없는 기대값(필드 해시, 셀 수)은 기록값으로 고정합니다. Edit Mode storm은 seed와 단계 번호로 같은 실행을 다시 만듭니다.
+- 규모 측정(`FlowFieldScaleBenchmark`)은 `Tools > FlowField > Benchmark > Measure Scale`로 시작합니다. 결과는 `Library/FlowFieldBenchmarks/scale.json`과 Console에 남습니다. 어셈블리 전체를 실행하면 이 측정은 건너뜀(Ignored)으로 표시됩니다.
+
+분류마다의 세부는 TechnicalNotes의 [회귀 테스트](Docs/TechnicalNotes.md#회귀-테스트)에 있습니다.
+
+## 다른 프로젝트로 옮기기
+
+- `Assets/_FlowField/Script/` 폴더를 `.meta`와 함께 복사합니다. 시스템(`Common.FlowField`)과 에디터(`Common.FlowField.Editor`) 어셈블리가 들어 있습니다.
+- 패키지: Burst(1.8.13), Collections(1.4.0), Mathematics(1.2.6), Physics 모듈. 괄호는 이 프로젝트가 쓰는 버전입니다.
+- `Samples/`(샘플 씬·스크립트)와 `Dev/`(테스트와 측정)는 옮기지 않아도 됩니다. 샘플을 옮기면 URP, UGUI와 레이어 8번 `FlowFieldGround`, 9번 `FlowFieldObstacle`, 10번 `FlowFieldAgent`가 필요합니다. 씬이 레이어를 번호로 저장하므로 번호도 같아야 합니다.
+- 시스템은 폴더 위치에 기대지 않습니다. Bake Asset은 씬 옆에 만들어집니다.
+
+## 구조
+
+<img src="Docs/Images/flowfield-uml.png" alt="FlowField 요청부터 조회까지의 핵심 흐름" width="40%">
+
+<img src="Docs/Images/flowfield-structure.png" alt="FlowField 주요 타입의 구조" width="80%">
+
+<sub>PlantUML 원본: [Docs/flowfield-uml.puml](Docs/flowfield-uml.puml)(흐름), [Docs/flowfield-structure.puml](Docs/flowfield-structure.puml)(구조). 빌드와 게시 순서는 [flowfield-pipeline.puml](Docs/flowfield-pipeline.puml)에 있습니다.</sub>
+
+- **Manager**(`FlowFieldManager`)는 직렬화 설정과 Unity 콜백을 맡고, 설정 스냅샷과 공개 API 호출을 Session에 넘깁니다.
+- **Session**(`FlowFieldSession`)은 두 공간 모드가 같이 쓰는 파이프라인입니다. 수명, 이벤트, 빌드 루프, 등록부, 실패 규칙이 한 벌입니다.
+- **Builder**(`FlowFieldSurfaceBuilder`, `FlowFieldVolumeBuilder`)는 공간마다 다른 계산을 빌드 객체(`IFlowFieldBuild`)로 Session에 넘깁니다. Builder는 Session을 모르고 `IFlowFieldBuildHost`로 등록부만 읽습니다.
+- **Scheduler**(`FlowFieldBuildScheduler`)는 모든 Session을 프레임당 예산 하나로 돌아가며 진행합니다.
+- **조회**(`FlowFieldSampler`)는 공간별 cell view를 골라 게시 값을 읽고 공통 안전 규칙을 적용합니다.
+- **Execution Boundary**(`FlowFieldExecutionBoundary`)는 이벤트를 가장 바깥 작업이 끝난 뒤 전달하므로, 핸들러 안에서 어떤 명령을 불러도 진행 중인 빌드가 깨지지 않습니다.
+
+```
+_FlowField/
+  Script/
+    Runtime/
+      Api/           공개 계약: IFlowFieldProvider, IFlowFieldController, 요청·샘플 타입
+      Components/    FlowFieldManager(partial 5개), 장애물·Goal·Modifier 컴포넌트
+      Pipeline/      Session, Scheduler, Sampler와 안전 규칙, 등록부, 게시 필드
+      Strategies/    Surface/, Volume/: Builder, Burst Job, Bake 데이터
+      World/         World 영역과 World Goal
+      Shared/        격자, 배열 재사용, 공용 계산
+    Editor/          Inspector, Bake, Scene View 표시        Common.FlowField.Editor
+  Samples/           샘플 씬, 에이전트, UI                    Common.FlowField.Samples
+  Dev/Tests/         회귀 테스트와 규모 측정                  Common.FlowField.Tests
+  Docs/              TechnicalNotes, PlantUML, 이미지
+```
+
+처음 읽는다면 다음 순서를 권합니다.
+
+1. `FlowFieldManager.Api.cs`: 공개 API가 Session으로 넘어가는 곳
+2. `FlowFieldSession.Pipeline.cs`: 빌드 시작, 단계, 게시
+3. `FlowFieldSurfaceBuilder.Build.cs`: Surface2D 빌드 단계와 Job
+4. `FlowFieldSampleSafetyRule.cs`: 조회의 안전 규칙
+5. `FlowFieldBuildScheduler.cs`: 프레임 예산
+
+코드 메시지(예외, 로그, Inspector 문구, XML·코드 주석, 샘플 화면 문구)는 모두 영어이고, README와 TechnicalNotes 본문은 한국어입니다.
+
+## 측정 재현
+
+`Tools > FlowField > Benchmark > Measure Scale`을 실행합니다(약 2분).
+
+- 빈 씬으로 Play Mode에 들어가 네 규모의 씬을 만들어 재고 나옵니다.
+- 열린 씬을 닫으므로, 저장하지 않은 변경은 먼저 저장합니다.
+- 결과는 `Library/FlowFieldBenchmarks/scale.json`(규모마다 상황별 중앙값, 조회 비용, 메모리)과 Console에 남습니다.
