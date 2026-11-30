@@ -1,42 +1,221 @@
 # OptimizeTool
 
-Unity Editor에서 Mesh 결합·컬링과 물리 움직임 기록을 수행하고, 결과를 재사용 가능한 에셋으로 저장하는 도구 모음입니다. Mesh 최적화와 Physics Recorder는 서로 의존하지 않는 독립 시스템이며, 각각 Runtime과 Editor 어셈블리로 나뉩니다.
+런타임에 매 프레임 치르던 비용을 Unity Editor에서 미리 계산해 에셋으로 굽는 도구 두 가지입니다. 두 시스템은 서로 참조하지 않으며, 필요한 쪽만 다른 프로젝트로 옮길 수 있습니다.
+
+- **Mesh 최적화:** 정적 Mesh를 Material별로 합치고, 고정된 시점에서 보이지 않는 면(Backface)과 가려진 오브젝트(Occlusion)를 미리 지운 Mesh 에셋으로 저장합니다.
+- **Physics Recorder:** 물리 시뮬레이션을 물리 스텝마다 녹화해, 정해 둔 오차 안에서 재생되는 AnimationClip과 물리 없이 재생되는 Prefab으로 저장합니다.
 
 | 항목 | 내용 |
 | --- | --- |
 | 개발 | 유원석 (You Won Sock) · [GitHub](https://github.com/youwonsock) · qazwsx233434@gmail.com |
-| 환경 | Unity 2023.2.20f1, C#, URP 16.0.6 (샘플만 URP 사용) |
-| 도구 | `MeshCombiner`: Material별 Mesh 결합, Occlusion·Backface 컬링 · `BackfaceCullMeshBaker`: MeshFilter의 Mesh를 보이는 삼각형만 남긴 사본으로 제자리 교체 · `PhysicsRecorder`: 물리 움직임을 AnimationClip과 Prefab으로 기록 |
-| 예제 | `Samples/Scenes/OptimizeToolSample.unity` |
+| 환경 | Unity 2023.2.20f1, C#, URP 16.0.6 (샘플과 측정만 URP 사용) |
+| 예제 | `Samples/Scenes/OptimizeToolSample.unity` (`1~4` Mesh 모드, `5` 물리 녹화) |
+| 테스트 | EditMode 48개, 약 8초 (`Dev/Tests`, Play Mode 녹화 포함) |
+| 문서 | 구현 세부와 동작 규칙은 [TechnicalNotes.md](Docs/TechnicalNotes.md) |
 
-구현 세부는 [TechnicalNotes.md](Docs/TechnicalNotes.md)에 있습니다.
+<p align="center">
+  <img src="Docs/Images/feature-showcase-real-occlusion.png" alt="Occlusion 모드: 앞줄 3개가 가린 뒷줄 6개를 결합에서 빼서 삼각형 66.7% 감소" width="46%">
+  <img src="Docs/Images/feature-physics-recorded-original-comparison.png" alt="녹화 당시 원본과 저장된 Prefab을 같은 시각에 재생해 161개 관찰 전부에서 최대 0.0048 m / 0.48° 차이를 확인" width="46%">
+</p>
+
+## 결과 요약
+
+| | 결과 | 조건 |
+| --- | --- | --- |
+| Mesh 결합 | Draw Call **7,205 → 7**, CPU 프레임 **4.65 → 1.04 ms (−77%)** | 큐브 3,600개, Editor Play Mode |
+| 물리 → 재생 | 바디 100개 **0.175 → 0.002 ms/프레임 (83배)**, 1,000개 **0.588 → 0.047 ms (12배)** | 4초 녹화, 60 fps 기준 |
+| 녹화 정확도 | 모든 녹화 스텝에서 오차 ≤ 설정값(기본 5 mm / 0.5°) | 실제 Unity 재생으로 테스트 |
+| 베이크 시간 | 큐브 3,600개 결합 0.12초, 저장과 씬 반영까지 0.3~0.5초 | Edit Mode |
+
+수치는 Apple M4 Pro에서 2026-11-30에 쟀습니다. 조건과 전체 표는 아래 [성능](#성능)에 있습니다.
+
+## 문제와 접근
+
+### Mesh 최적화
+
+**문제:** 카메라가 고정된 씬(모바일 캐주얼, 탑다운 시점 등)에 작은 정적 오브젝트가 수천 개 있으면, Renderer마다 컬링과 Draw Call 비용이 들고 카메라 반대편 면도 그립니다.
+
+**접근:** `MeshCombiner`가 다음 순서로 Mesh 에셋을 만듭니다.
+
+1. **입력 검증:** Layer·그림자·Probe 등 Renderer 설정이 같은 입력만 합칩니다. 결합하면 보존할 수 없는 데이터(PropertyBlock, 할당된 Lightmap, LODGroup)는 저장 전에 거부합니다.
+2. **Occlusion:** 카메라에서 오브젝트의 표본 점(정점과 삼각형 중심)으로 Raycast해, 보이는 비율이 임계값보다 낮은 오브젝트를 뺍니다.
+3. **Backface:** 삼각형의 World 법선과 시점 방향의 각도로 보이지 않는 면을 지웁니다. 원근 카메라는 삼각형마다 방향을 따로 재고, 음수 Scale은 법선을 역전치 행렬로 변환해 처리합니다.
+4. **결합:** 같은 Material끼리 합칩니다. 일부 입력에만 있는 정점 채널(색, Tangent, UV)은 채워서 잃지 않고, 정점이 65,535개를 넘으면 32비트 인덱스를 씁니다.
+5. **저장:** 기존 에셋은 GUID를 유지한 채 덮어써서 참조가 끊기지 않습니다. 중간에 실패하면 에셋과 씬을 모두 되돌리고, Edit Mode에서는 Undo 한 단계로 남습니다.
+
+결합하지 않고 MeshFilter마다 Mesh를 제자리에서 바꾸는 `BackfaceCullMeshBaker`도 있습니다.
+
+**한계:** 컬링은 베이크한 시점에 묶이므로 움직이는 카메라용 Mesh를 대신하지 못합니다. Occlusion은 Collider로 근사하며 픽셀 단위 판정이 아닙니다.
+
+### Physics Recorder
+
+**문제:** 무너지는 더미나 낙하처럼 연출용 물리를 매번 시뮬레이션하면 CPU를 쓰고, 실행할 때마다 결과가 조금씩 달라집니다.
+
+**접근:** `PhysicsRecorder`가 Play Mode에서 녹화하고 Editor가 저장합니다.
+
+1. **녹화:** 물리 스텝 직후(`WaitForFixedUpdate`)에 계층의 로컬 자세를 기록합니다. 첫 물리 스텝이 시각 0이고, 녹화 중 생긴 Rigidbody나 켜고 끈 오브젝트도 클립에 남습니다.
+2. **키 축약:** 처음과 끝만 키로 둔 뒤, 허용치를 가장 많이 넘는 스텝에서 구간을 나누기를 반복합니다. 오차를 Unity가 실제로 재생하는 보간(성분별 선형 + 정규화)으로 재므로, 저장된 클립은 모든 녹화 스텝에서 허용치 안에 있습니다.
+3. **재생 Prefab:** 복제본에서 Rigidbody·Collider·Joint·게임 스크립트를 `RequireComponent` 의존 순서대로 지워, 물리 없이 재생되는 Legacy Prefab을 만듭니다. Animator용 Generic 클립만 저장할 수도 있습니다.
+4. **원본 대조:** `_saveReference`를 켜면 축약 전 관찰값(Reference)을 함께 저장해, 클립 정확도를 나중에 다시 확인할 수 있습니다. 샘플의 비교 화면이 이 데이터를 씁니다.
+
+**한계:** 허용치는 Transform마다 로컬 값으로 보장하므로, 래그돌처럼 중첩된 계층에서는 월드 위치 오차가 부모를 따라 쌓일 수 있습니다. CPU를 메모리로 바꾸는 방식이라 바디가 많고 길게 녹화할수록 클립이 커집니다(아래 표).
+
+## 설계 결정
+
+| 결정 | 이유 |
+| --- | --- |
+| Runtime 어셈블리에는 설정과 녹화만, 계산과 저장은 Editor 어셈블리 | Player 빌드에 `UnityEditor` 코드가 들어가지 않고, 두 시스템을 따로 옮길 수 있습니다 |
+| 녹화의 저장을 인터페이스(`IPhysicsRecordingExporter`)로 분리 | Runtime 코드가 Editor를 참조하지 않고도 저장을 요청하고, Editor 어셈블리가 `[InitializeOnLoad]`로 구현을 등록합니다 |
+| 모든 저장을 트랜잭션으로 처리 | 실패해도 반쯤 쓴 에셋이 남지 않고, GUID를 유지해 씬과 Prefab의 참조가 이어집니다 |
+| 오차를 실제 재생 보간으로 재는 키 축약 | 근사 공식이 아니라 재생 결과를 기준으로 하므로 허용치를 숫자로 보장하고 `Metrics`로 보고합니다 |
+| Static Batching 대신 Mesh 에셋 | Static Batching은 원본 삼각형을 모두 유지하고 결과가 에셋으로 남지 않습니다. 이 도구는 고정 시점에서 보이지 않는 면을 지운 결과를 에셋으로 남겨 Prefab과 버전 관리에서 그대로 씁니다 |
+| `GameObjectRecorder` 대신 전용 녹화기 | 물리 스텝에 맞춘 시각, 보장된 키 축약 오차, 물리를 뺀 재생 Prefab, 원본 대조 데이터를 한 번의 저장으로 함께 만듭니다 |
+
+## 성능
+
+표는 모두 Apple M4 Pro, Unity 2023.2.20f1, Metal에서 2026-11-30에 지금 코드로 잰 값입니다. 2026-10-24의 Player 측정은 따로 적고 출처를 밝혔습니다.
+
+### Mesh 최적화: Renderer 수에 따른 변화
+
+`Dev/Benchmark/Scenes/OptimizeToolScaleBenchmark.unity`, 같은 Material의 정적 큐브, 직교 카메라, 1920×1080 Game View, Editor Play Mode입니다. 모드마다 8라운드 × 240프레임의 중앙값이고, 변화율은 라운드를 짝지은 중앙값(95% 부트스트랩 구간)입니다.
+
+| 큐브 | 모드 | Draw Call | 삼각형 | CPU 프레임 (ms) | Render 스레드 (ms) |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 225 | Original → Combined | 455 → 7 | 2,700 → 2,700 | 1.09 → 0.99 (−8%) | 0.59 → 0.39 |
+| 900 | Original → Combined | 1,805 → 7 | 10,800 → 10,800 | 1.71 → 0.95 (−44%) | 1.16 → 0.38 |
+| 3,600 | Original → Combined | 7,205 → 7 | 43,200 → 43,200 | 4.65 → 1.04 (−77%, [−79, −74]) | 3.46 → 0.40 |
+| 3,600 | Backface | 7 | 7,200 | 0.98 (−80%) | 0.38 |
+| 3,600 | Occlusion | 7 | 14,400 | 0.98 (−79%) | 0.37 |
+
+- 결합의 이득은 Renderer 수에 비례합니다. 225개에서는 CPU 프레임이 8%만 줄어, 작은 씬에서는 효과가 작습니다.
+- 남은 Draw Call 7개는 큐브와 관계없는 공통 패스입니다.
+- 이 저밀도 큐브 씬은 GPU 부담이 작고, Editor의 GPU 시간은 Editor 창 렌더링이 섞여 흔들리므로 표에서 뺐습니다.
+- 같은 3,600개 씬을 2026-10-24에 macOS Development Player(1920×1080, MSAA 4×)로 잰 결과는 Draw Call 7,205 → 7, CPU 프레임(GPU 완료 대기 포함) 7.10 → 3.36 ms, GPU 3.39 → 2.51 ms였습니다. 그때 측정한 결과 Mesh는 지금 코드가 다시 만든 Mesh와 바이트 단위로 같습니다(2026-11-30 재생성으로 확인).
+- 같은 날 고밀도 큐브 225개(삼각형 1,106만 개) Player 측정에서는 GPU가 5.84 ms에서 Combined 4.79, Backface 1.67, Occlusion 1.82 ms로 줄었습니다. 고밀도 Mesh는 크기 때문에 Git에서 제외되어, 이 결과는 지금 코드와의 동일성을 확인하지 못했습니다.
+
+### Physics Recorder: 시뮬레이션과 재생 비용
+
+단위 큐브를 100개씩 층으로 떨어뜨린 4초 녹화입니다. 물리는 새 더미를 `Physics.Simulate`로 한 스텝씩, 재생은 저장된 Prefab을 `Animation.Sample`로 60 fps 프레임마다 돌려 Stopwatch로 쟀습니다. 렌더링은 빠져 있고, 5회 반복의 중앙값을 240프레임으로 나눴습니다. 실행마다 배수가 10% 안팎으로 달라집니다(바디 100개에서 72~83배).
+
+| 바디 | 물리 (ms/프레임) | 재생 (ms/프레임) | 배수 | 키 | 클립 메모리 (MiB) | 최대 오차 |
+| ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 100 | 0.175 | 0.0021 | 83배 | 1,161 | 0.23 | 4.99 mm / 0.494° |
+| 400 | 0.359 | 0.0129 | 28배 | 16,355 | 2.7 | 5.00 mm / 0.500° |
+| 1,000 | 0.588 | 0.0470 | 12배 | 66,957 | 10.9 | 5.00 mm / 0.500° |
+
+- 바디가 많을수록 충돌이 복잡해져 키가 늘고, 배수는 줄며 메모리는 커집니다. 재생이 언제나 싸지만, 긴 녹화에서는 메모리 예산을 함께 봐야 합니다.
+- 물리 비용은 바디가 잠들면 줄어드므로 4초 전체의 평균입니다.
+
+### 베이크 시간
+
+큐브 3,600개를 Edit Mode에서 처리한 시간입니다(4회 중 범위).
+
+| 작업 | 시간 |
+| --- | ---: |
+| 결합 (메모리 결과만) | 0.12~0.14초 |
+| Backface 포함 | 0.16~0.26초 |
+| Occlusion 포함 (Raycast) | 0.25~0.28초 |
+| 결합 + 저장 + 씬 반영 (원본 3,600개 비활성화와 Undo 기록) | 0.32~0.52초 |
 
 ## 시작하기
 
 1. `Tools > OptimizeTool > Build Showcase Assets`로 비교용 결과를 만듭니다. 선택 오브젝트는 필요 없습니다.
 2. `Samples/Scenes/OptimizeToolSample.unity`를 Play합니다. `1~4`로 Original / Combined / Backface / Occlusion을, `5`로 PHYSICS 모드를 봅니다.
-3. `F`는 베이크 시점으로 카메라를 되돌립니다. 우클릭 자유 카메라로 다른 각도에서도 볼 수 있습니다.
+3. PHYSICS 모드에서 **RECORD**(`C`)는 6개 Rigidbody의 낙하 3.2초를 녹화하고, **COMPARE**(`P`)는 원본과 저장된 Prefab을 같은 시간축으로 재생해 최대 차이를 보여 줍니다.
+4. `F`는 베이크 시점으로 카메라를 되돌립니다. 우클릭 자유 카메라로 다른 각도에서도 볼 수 있습니다.
+
+샘플의 9개 큐브(앞줄 3개가 뒷줄 6개를 가림)에서 얻은 수량은 다음과 같고, `SampleLayoutGivesTheDocumentedCounts` 테스트가 같은 값을 다시 계산해 확인합니다.
+
+| 모드 | Renderer | 정점 | 삼각형 | 삼각형 감소 |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 9 | 216 | 108 | 0% |
+| Combined | 1 | 216 | 108 | 0% |
+| Backface | 1 | 60 | 30 | 72.2% |
+| Occlusion | 1 | 72 | 36 | 66.7% |
+
+## 사용법
+
+### Mesh 도구
+
+Inspector 버튼이나 아래 API(`Common.OptimizeTool.MeshOptimization.Editor`의 확장 메서드)로 실행합니다. Edit Mode와 Editor Play Mode에서 모두 동작하고, 별도 초기화 없이 호출합니다.
+
+| API | 동작 |
+| --- | --- |
+| `MeshCombiner.CombineAndSaveMeshes()` | 결합 결과를 Mesh 에셋으로 저장하고 씬 출력(결과 Renderer, 원본 Renderer 끄기)을 적용합니다 |
+| `MeshCombiner.BuildMeshes()` | 저장하지 않고 메모리 결과만 만듭니다. 반환값은 호출자가 `Dispose()`합니다 |
+| `MeshCombiner.RestoreSources()` | 씬 출력을 지우고 원본 Renderer를 되돌립니다. 저장한 에셋은 남깁니다 |
+| `BackfaceCullMeshBaker.BakeBackfaces()` | MeshFilter마다 보이는 삼각형만 남긴 사본을 저장하고 그 자리에 바꿉니다. 다시 구우면 기록한 원본에서 시작합니다 |
+| `BackfaceCullMeshBaker.RestoreOriginalMeshes()` | 원본 Mesh를 돌려줍니다 |
+| `MeshBuildPipeline.Build(sources, worldToLocal, settings)` | 컴포넌트 없이 MeshFilter 목록으로 결합합니다. 샘플과 벤치마크 빌더가 이 방식을 씁니다 |
+| `MeshProcessing.*` | 파이프라인의 개별 연산(Readable 복사, 삼각형 선택, Backface, 변환, 결합, Occlusion 판정)입니다 |
+
+```csharp
+// Editor code that references Common.OptimizeTool.MeshOptimization.Editor
+using (MeshBuildResult result = combiner.BuildMeshes())
+{
+    foreach (MeshBuildPart part in result.Parts)
+        Debug.Log($"{part.Mesh.name}: {part.Mesh.vertexCount} vertices, {part.Materials.Count} materials");
+}
+```
+
+<p align="center">
+  <img src="Docs/Images/feature-meshcombiner-settings.png" alt="MeshCombiner Inspector: 입력·출력, Occlusion·Backface 컬링, 결합 옵션과 Combine and Save Meshes·Restore Sources 버튼" width="55%">
+</p>
+
+입력 규칙, 출력 이름, 덮어쓰기와 Undo, Play Mode 보호는 TechnicalNotes의 [Mesh 결합](Docs/TechnicalNotes.md#mesh-결합)과 [Backface 제자리 베이크](Docs/TechnicalNotes.md#backface-제자리-베이크)에 있습니다.
+
+### PhysicsRecorder
+
+Play Mode 코드에서 호출합니다. 저장은 Editor가 맡으므로 Player에서 `StartRecording`을 부르면 "PhysicsRecorder saves takes only in the Unity Editor." 예외가 납니다.
+
+| API | 동작 |
+| --- | --- |
+| `StartRecording(duration, clipName)` | 설정을 고정하고 녹화를 시작합니다. 다음에 끝나는 물리 스텝이 시각 0입니다 |
+| `StopRecording()` | 마지막으로 끝난 물리 스텝까지 저장하고 결과를 돌려줍니다 |
+| `CancelRecording()` | 저장하지 않고 버립니다 |
+| `Result` | `Succeeded`, `Error`, `Clip`, `Prefab`, `Reference`, `Metrics`(프레임·키 수, 최대 위치·회전 오차) |
+| `TryGetTakeStartTime(out fixedTime)` | 녹화 시각 0의 `Time.fixedTimeAsDouble`. 녹화 시계에 맞춰 무언가를 시작할 때 씁니다 |
+
+```csharp
+recorder.StartRecording(3f);              // saved when the duration is reached
+yield return new WaitWhile(() => recorder.IsRecording);
+if (!recorder.Result.Succeeded) { Debug.LogException(recorder.Result.Error); yield break; }
+PhysicsRecordingMetrics m = recorder.Result.Metrics;
+Debug.Log($"{m.KeyCount} keys, max error {m.MaxPositionError * 1000f:F1} mm / {m.MaxRotationError:F2} deg");
+```
+
+표본 간격, 녹화 중 생긴 오브젝트, 활성 상태, 정지 track 생략, 클립 형식, 실패와 중단 규칙은 TechnicalNotes의 [PhysicsRecorder](Docs/TechnicalNotes.md#physicsrecorder)에 있습니다.
+
+## 테스트
+
+`Window > General > Test Runner`의 EditMode에서 `Common.OptimizeTool.Tests`를 실행합니다(48개, 약 8초).
+
+| 범주 | 확인하는 것 |
+| --- | --- |
+| Shared | 경로 규칙, GUID를 유지한 교체, 실패 시 파일과 `.meta` 복원, 만든 빈 폴더만 정리 |
+| Mesh | 직교·원근·음수 Scale·관찰 방향의 Backface, 채널 채우기와 32비트 인덱스, Occlusion(뒤의 Collider, LayerMask), 결합·복원·Undo 한 단계·덮어쓰기·실패 롤백, Baker의 원본 재베이크와 Undo 뒤 재베이크, README 표의 수량(계산과 저장된 샘플 Mesh 둘 다) |
+| Physics | 축약한 클립과 실제로 저장한 `.anim`을 Unity로 재생해 모든 track·녹화 스텝이 허용치 안인지, 활성 계단 커브, 종료 시각 보간, 의존 순서대로의 물리 제거, Play Mode 실제 녹화와 실패 경로, 녹화 중 생긴 바디 |
+
+물리 대 재생 측정(`PhysicsPlaybackBenchmark`)은 `Tools > OptimizeTool > Benchmark > Measure Physics vs Playback`으로 시작하고, 결과를 `Library/OptimizeToolBenchmarks/physics-playback.json`과 Console에 남깁니다. 어셈블리 전체를 실행하면 이 측정은 건너뜀(Ignored)으로 표시됩니다.
 
 ## 다른 프로젝트로 옮기기
 
-`Assets/_OptimizeTool/Script/` 아래만 `.meta`와 함께 복사합니다. 두 시스템은 서로 참조하지 않으므로 필요한 쪽만 옮길 수 있습니다.
+`Assets/_OptimizeTool/Script/` 아래만 `.meta`와 함께 복사합니다.
 
-| 옮길 시스템 | 복사할 폴더 | 패키지·모듈 |
+| 옮길 시스템 | 복사할 폴더 | 필요한 내장 모듈 |
 | --- | --- | --- |
-| Mesh 최적화 | `Script/Shared` + `Script/MeshOptimization` | Physics 모듈(Occlusion Raycast) |
-| Physics Recorder | `Script/Shared` + `Script/PhysicsRecording` | Physics, Physics 2D, Cloth, Particle System, Animation 모듈 |
-| 둘 다 | `Script/` | 위 둘의 합 |
+| Mesh 최적화 | `Script/Shared` + `Script/MeshOptimization` | Physics(Occlusion Raycast) |
+| Physics Recorder | `Script/Shared` + `Script/PhysicsRecording` | Physics, Physics 2D, Cloth, Particle System, Animation |
 
-- 세 경우 모두 Unity 2023.2.20f1 빈 프로젝트에 위 패키지만 넣고 해당 폴더만 복사해 확인했습니다. 어셈블리가 오류 없이 컴파일되고 컴포넌트를 붙일 수 있습니다.
-- Runtime 어셈블리(`Common.OptimizeTool.MeshOptimization`, `Common.OptimizeTool.PhysicsRecording`)는 패키지를 참조하지 않고 `UnityEditor` 코드도 없어 Player에 그대로 들어갑니다. 결합·베이크·녹화 저장은 각 시스템의 Editor 어셈블리에서만 동작합니다.
-- 공용 Editor 어셈블리 이름은 `Common.OptimizeTool.Editor`입니다. 옮길 프로젝트에 같은 이름의 어셈블리가 없어야 합니다.
-- `Samples/`(샘플 스크립트, 씬, Prefab, 설정. UGUI와 URP 필요)와 `Dev/`(벤치마크 코드와 규모 씬. URP 필요)는 옮기지 않아도 됩니다. 문서가 필요하면 이 README와 `Docs/`를 함께 옮깁니다.
+- 세 경우(각각, 둘 다) 모두 Unity 2023.2.20f1 빈 프로젝트에서 컴파일과 컴포넌트 추가를 확인했습니다.
+- 공용 Editor 어셈블리 이름 `Common.OptimizeTool.Editor`가 옮길 프로젝트에 없어야 합니다.
+- `Samples/`(UGUI와 URP 필요)와 `Dev/`(벤치마크와 테스트)는 옮기지 않아도 됩니다.
 
 ## 구조
 
-<img src="Docs/Images/optimizetool-structure.png" alt="OptimizeTool 두 시스템과 Dev 벤치마크의 어셈블리와 주요 타입" width="85%">
+<img src="Docs/Images/optimizetool-structure.png" alt="OptimizeTool 두 시스템의 Runtime과 Editor 어셈블리, 공용 저장 규칙" width="80%">
 
-<sub>PlantUML 원본: [Docs/optimizetool-structure.puml](Docs/optimizetool-structure.puml)</sub>
+<sub>PlantUML 원본: [Docs/optimizetool-structure.puml](Docs/optimizetool-structure.puml). 클래스별 역할과 호출 관계는 TechnicalNotes에 있습니다.</sub>
 
 ```
 _OptimizeTool/
@@ -46,172 +225,17 @@ _OptimizeTool/
       Editor/             Common.OptimizeTool.MeshOptimization.Editor   결합·컬링·저장, Inspector
     PhysicsRecording/     Common.OptimizeTool.PhysicsRecording          녹화, 원본 관찰값, 재생 규칙
       Editor/             Common.OptimizeTool.PhysicsRecording.Editor   클립·Prefab 저장
-  Samples/                Scripts, Scenes, Prefabs, Settings
+  Samples/                샘플 스크립트, 씬, Prefab, 설정
   Dev/
-    Benchmark/            Common.OptimizeTool.Benchmark                 성능 측정 Player 코드, 규모 씬과 생성 결과
-    Editor/               Common.OptimizeTool.Benchmark.Editor          규모 씬 생성, GPU 타이머 플러그인, 벤치마크 빌드
+    Tests/                Common.OptimizeTool.Tests                     EditMode 테스트와 물리 측정
+    Benchmark/, Editor/   Common.OptimizeTool.Benchmark(.Editor)        Mesh 성능 측정, 규모 씬
   Docs/                   문서, 측정 Python 스크립트(Docs/Performance)
 ```
 
-- **Mesh 최적화**의 컴포넌트는 설정만 갖고, 결합·베이크는 Editor 어셈블리의 `MeshCombinerCommands`·`BackfaceCullMeshBakerCommands`가 수행합니다.
-- **Physics Recorder**는 Play Mode 캡처를 Runtime 어셈블리에서 합니다. 저장은 Editor 어셈블리가 `[InitializeOnLoad]`로 등록하는 Exporter가 맡습니다.
-- 두 시스템이 함께 쓰는 것은 공용 Editor 어셈블리의 `AssetFileTransaction` 하나입니다.
-  - Mesh 최적화는 경로·이름·출력 자리 검증, 폴더 생성과 정리, Play Mode 전환 검사만 씁니다. Mesh 저장과 복원은 `MeshAssetTransaction`이 직접 합니다.
-  - Physics Recorder는 여기에 GUID를 유지하는 `CreateOrReplace`와 실패 시 파일 복원 `Execute`까지 씁니다.
-- 코드 메시지(예외, 로그, Inspector 문구·Tooltip·Header·HelpBox, XML·코드 주석, 샘플 화면 문구)는 모두 영어입니다. README와 TechnicalNotes 본문은 한국어이고, 인용하는 UI·로그 문구는 영어 원문 그대로 적습니다.
+코드 메시지(예외, 로그, Inspector 문구, XML·코드 주석, 샘플 화면 문구)는 모두 영어이고, README와 TechnicalNotes 본문은 한국어입니다.
 
-## Mesh 도구
+## 측정 재현
 
-Inspector 버튼이나 아래 API로 실행합니다.
-
-- Edit Mode와 Editor Play Mode에서 모두 동작하고, Play Mode가 시작되거나 끝나는 중에는 거부합니다.
-- 별도 초기화 없이 호출하고, 설정을 고친 뒤 같은 API로 재시도합니다.
-- 컴포넌트는 설정만 갖습니다. 아래 API는 `MeshOptimization.Editor` 어셈블리의 확장 메서드(`MeshCombinerCommands`·`BackfaceCullMeshBakerCommands`, namespace `Common.OptimizeTool.MeshOptimization.Editor`)라서 Editor 어셈블리의 코드에서만 호출할 수 있습니다.
-
-| API | 동작 |
-| --- | --- |
-| `MeshCombiner.BuildMeshes()` | 임시 결과만 만듭니다. 반환값은 호출자가 `Dispose()`합니다 |
-| `MeshCombiner.CombineAndSaveMeshes()` | 결합 결과를 Mesh 에셋으로 저장하고 씬 출력을 적용합니다 |
-| `MeshCombiner.LastBuildWarnings` | 마지막 `BuildMeshes`·`CombineAndSaveMeshes`의 경고 목록입니다. 대체 카메라, 뷰 의존 베이크, 투명 재질, Probe, 라이트맵 UV, 빼낸 자식, 남은 이전 출력 같은 한계를 알리며 Inspector가 HelpBox로 보여 줍니다 |
-| `MeshCombiner.RestoreSources()` | 씬 출력을 지우고 이 컴포넌트가 끈 원본 Renderer를 원래 상태로 되돌립니다. 저장한 Mesh 에셋은 남깁니다. Inspector의 **Restore Sources** 버튼과 같습니다 |
-| `BackfaceCullMeshBaker.BakeBackfaces()` | MeshFilter마다 보이는 삼각형만 남긴 사본을 `<MeshFilter 이름>_BackfaceCulled.asset`으로 저장하고 그 MeshFilter의 Mesh를 바꿉니다. 이 Baker의 출력을 아직 쓰는 MeshFilter는 기록해 둔 원본에서 다시 베이크하므로 두 번 깎이지 않고, 그 사이 손으로 바꾼 Mesh는 새 원본이 됩니다. Inspector의 **Bake and Save Backfaces** 버튼과 같습니다 |
-| `BackfaceCullMeshBaker.RestoreOriginalMeshes()` | 이 Baker의 출력을 아직 쓰는 MeshFilter에 기록한 원본 Mesh를 돌려주고 기록을 비웁니다. 저장한 Mesh 에셋은 남깁니다. Inspector의 **Restore Original Meshes** 버튼과 같습니다 |
-| `MeshBuildPipeline.Build(sources, destinationWorldToLocal, settings)` | 컴포넌트 없이 MeshFilter 목록과 `MeshBuildSettings`로 임시 결과를 만듭니다. 저장은 `MeshAssetTransaction.Save`로 하고, 저장 콜백이 Prefab·씬 같은 다른 에셋도 쓰면 그 호출을 `AssetFileTransaction.Execute`로 감쌉니다. 샘플 빌더가 이 방식을 씁니다 |
-| `MeshProcessing.ReadableCopy` · `SelectTriangles` · `CullBackfaces` · `TransformMesh` · `Combine` · `IsOccluded` | 파이프라인이 쓰는 메시 연산을 직접 부릅니다. 인자를 먼저 검사하고 원본 Mesh와 importer를 바꾸지 않으며, 돌려준 Mesh는 호출자가 저장하거나 파괴합니다. `CullBackfaces`는 카메라 또는 관찰 방향을 받습니다. 유한 값과 각도 범위 검사는 각 메서드가 안에서 하므로 따로 열지 않습니다 |
-
-```csharp
-// Editor code: an Editor folder, or an Editor assembly that references Common.OptimizeTool.MeshOptimization.Editor
-using Common.OptimizeTool.MeshOptimization;
-using Common.OptimizeTool.MeshOptimization.Editor;
-using UnityEngine;
-
-public static class MeshBuildExample
-{
-    public static void Inspect(MeshCombiner combiner)
-    {
-        using (MeshBuildResult result = combiner.BuildMeshes())
-        {
-            foreach (MeshBuildPart part in result.Parts)
-                Debug.Log($"{part.Mesh.name}: {part.Mesh.vertexCount} vertices, {part.Materials.Count} materials");
-        }
-    }
-}
-```
-
-- **입력:** 대상을 직접 지정하거나 자식 계층에서 수집합니다(동시 사용 불가).
-  - 병합 입력은 Layer·그림자·Probe·정렬 등 Renderer 설정이 같아야 합니다.
-  - PropertyBlock·할당된 Lightmap·LODGroup 같은 입력은 저장 전에 거부합니다.
-  - Lightmap Static 입력은 결합 결과의 라이트맵이 겹치지 않게 소스마다 라이트맵 UV를 따로 배치합니다.
-- **Occlusion:** 카메라에서 표본 점(Vertex와 삼각형 중심)으로 Raycast해 보이는 비율이 임계값보다 낮은 MeshFilter를 결합에서 뺍니다. Collider 기반 근사이며 픽셀 단위 판정이 아닙니다.
-- **Backface:** 결합하면서 삼각형 법선과 카메라 방향의 각도로 보이지 않는 면을 지웁니다. 카메라나 Transform이 바뀌면 다시 베이크합니다.
-- **Backface 제자리 베이크:** `BackfaceCullMeshBaker`는 결합하지 않고 MeshFilter마다 Mesh를 바꿉니다. Target Camera 대신 `_useCustomVector`로 고정한 관찰 방향(`_customCameraVector`, 카메라가 바라보는 방향)을 쓸 수 있습니다. 출력 파일은 다음 규칙으로 씁니다.
-  - 출력 이름이 겹치면 저장 전에 거부합니다.
-  - 이 Baker가 쓴 출력은 덮어쓰기 설정 없이 다시 씁니다. 다른 기존 파일은 `_overwriteExistingAssets`를 켜야 덮어씁니다.
-  - 이번 베이크 대상이 아닌 MeshFilter가 이 Baker의 출력을 보여 주면, 그 출력도 다른 기존 파일처럼 덮어쓰기를 켜야 합니다.
-  - 복제한 Baker나 같은 Prefab의 다른 인스턴스는 원본의 출력 목록을 물려받습니다. 그래서 그대로 베이크하면 원본의 결과를 덮지 않고 거부합니다. Save Path를 바꾸면 복제본은 자기 출력을 갖고, 그 뒤로는 덮어쓰기 없이 다시 베이크합니다.
-  - 베이크를 Undo해도 그 베이크가 새로 만든 파일은 남으므로 이 Baker의 출력으로 남고, 다시 베이크할 때 덮어쓰기가 필요 없습니다. 덮어쓴 파일은 Undo가 이전 내용으로 되돌리므로, 다시 쓰려면 덮어쓰기를 켜야 합니다.
-- **카메라:** 컬링을 켰는데 `_targetCamera`가 비어 있으면 Combiner와 같은 씬에서 켜진 `MainCamera` 태그 카메라를, 없으면 Hierarchy 순서로 첫 번째 켜진 카메라를 쓰고 `No Target Camera; using '<name>'.` 경고를 남깁니다. 씬에 켜진 카메라가 없으면 빌드가 실패합니다.
-- **출력:** `Assets/` 하위에 저장하며 덮어쓰기는 명시적으로 허용해야 합니다. 실패하면 에셋과 씬 변경을 복원하고, 그 저장이 새로 만든 폴더 중 빈 것도 지웁니다.
-- **Edit Mode와 Play Mode:**
-  - Edit Mode의 씬 변경은 Undo 한 단계와 Prefab 인스턴스 오버라이드로 남습니다.
-  - Play Mode에서는 Undo를 남기지 않습니다. 씬 결과(결과 오브젝트, 끈 Renderer, 바꾼 Mesh)는 Play Mode를 나가면 사라지고, 저장한 에셋은 남습니다.
-  - Play Mode에서는 Play Mode를 시작할 때 로드된 씬이 쓰던 Mesh 에셋(저장된 씬 파일이 참조하거나 MeshFilter가 보여 주던 Edit Mode 결과)에 쓰지 않습니다. 어느 컴포넌트가 쓰든 덮어쓰기 설정과 관계없이 거부하므로, 그 경로에는 다른 출력 폴더나 이름을 고릅니다.
-  - Play Mode 중에 로드한 씬은 그 뒤 첫 명령 때 기록합니다. 이 보호는 Play Mode 중 스크립트를 다시 컴파일해도 유지됩니다.
-  - 같은 Play Mode 세션에서 만든 출력은 일반 출력과 같아서, 파일이 있으면 덮어쓰기를 켜고 다시 쓸 수 있습니다.
-  - 정적 배칭된 Renderer는 Play Mode에서 Mesh가 배치 Mesh로 바뀌어 있으므로 입력으로 받지 않습니다.
-
-컬링 결과는 베이크 시점에 종속되므로 움직이는 카메라용 일반 Mesh를 대체하지 않습니다. 결합은 개별 Renderer 컬링 단위를 줄이므로 가까운 정적 오브젝트끼리 묶습니다.
-
-<p align="center">
-  <img src="Docs/Images/feature-meshcombiner-settings.png" alt="MeshCombiner Inspector: 입력·출력, Occlusion·Backface 컬링, 결합 옵션, Play Mode 결과가 Play Mode와 함께 끝난다는 안내와 Combine and Save Meshes·Restore Sources 버튼" width="60%">
-</p>
-
-샘플의 9개 큐브(앞줄 3개가 뒷줄 6개를 가림)에서 얻은 Geometry 수량입니다. GPU 메모리나 프레임 시간이 아닙니다.
-
-| 모드 | Renderer | 정점 | 삼각형 | 삼각형 감소 |
-| --- | ---: | ---: | ---: | ---: |
-| Original | 9 | 216 | 108 | 0% |
-| Combined | 1 | 216 | 108 | 0% |
-| Backface | 1 | 60 | 30 | 72.2% |
-| Occlusion | 1 | 72 | 36 | 66.7% |
-
-<p align="center">
-  <img src="Docs/Images/feature-showcase-real-original.png" alt="원본 모드와 메시 비교 수치" width="46%">
-  <img src="Docs/Images/feature-showcase-real-occlusion.png" alt="Occlusion 결과와 66.7% 삼각형 감소 수치" width="46%">
-</p>
-
-## PhysicsRecorder
-
-Rigidbody가 있는 계층의 로컬 Transform을 물리 스텝마다 기록해, 물리 계산 없이 재생할 수 있는 에셋으로 저장합니다. Play Mode 코드에서 `using Common.OptimizeTool.PhysicsRecording;`으로 호출합니다.
-
-컴포넌트와 API는 Runtime 어셈블리에 있지만 저장은 Editor가 맡습니다. 그래서 Player에서 `StartRecording`을 부르면 "PhysicsRecorder saves takes only in the Unity Editor." 예외가 납니다.
-
-| API | 동작 |
-| --- | --- |
-| `StartRecording(duration, clipName)` | 설정을 고정하고 기록 시작. 다음에 끝나는 물리 스텝이 시각 0의 첫 자세입니다. `clipName`을 비우면 `_clipName`을 씀. 잘못된 호출·설정은 예외 |
-| `StopRecording()` | 마지막으로 끝난 물리 스텝까지를 저장하고 결과 반환. Legacy면 `.anim`·`.prefab`, Generic이면 `.anim`만 저장하고, `_saveReference`를 켜면 `.reference.asset`도 저장. 첫 물리 스텝 전에 멈추면 "No physics step was recorded" 실패 |
-| `CancelRecording()` | 에셋을 쓰지 않고 기록을 버림 |
-| `IsRecording` / `Result` | 기록 여부와 마지막 결과(`Succeeded`, `Error`, `Clip`, `Prefab`, `Reference`, `Metrics`, `StopReason`, `Duration`) |
-| `ClipFormat` | 다음 take를 저장할 형식(`LegacyPrefab` 또는 `Generic`) |
-| `TryGetTakeStartTime(out fixedTime)` | 진행 중인 take의 첫 물리 스텝 `Time.fixedTimeAsDouble`, 즉 클립의 시각 0. 기록 중이 아니거나 첫 스텝 전이면 false. 녹화 시계에 맞춰 무언가를 시작할 때 씁니다 |
-| `Result.Metrics` | 프레임 수, track 수, 키 수, 커브 없이 저장한 track 수, 저장된 클립의 최대 위치·회전 오차(`PhysicsRecordingMetrics`) |
-
-- **대상과 출력:** `_root` 아래 모든 Transform을 기록하며, 하나 이상에 Rigidbody가 있어야 합니다.
-  - 출력은 `_savePath`(Assets/ 아래 폴더)에 `_clipName` 이름의 `.anim`·`.prefab`(·`.reference.asset`)으로 저장합니다.
-  - `_overwriteExistingAssets`를 켜야 같은 이름의 기존 출력을 GUID를 유지한 채 덮어씁니다.
-- **표본 간격:** `_sampleInterval`(초, 기본 0)이 0이면 모든 물리 스텝을, 아니면 마지막 기록 뒤 그만큼 지난 스텝만 기록합니다.
-  - 녹화 시간에 닿는 스텝, 그리고 멈추거나 꺼질 때의 마지막 스텝은 항상 기록하므로 take는 실제 마지막 자세로 끝납니다.
-  - 허용치는 기록한 스텝에서만 보장합니다.
-- **녹화 중 생긴 오브젝트:** 기록 중 `_root` 아래에 새로 켜진 Rigidbody는 그 위의 새 Transform과 함께 track이 됩니다. 이전 프레임은 처음 관찰한 자세로 채우고, 클립에서는 생긴 스텝까지 숨깁니다. 새 오브젝트의 경로는 고유해야 하므로, 같은 이름으로 여러 번 생성되면 take가 실패합니다.
-- **활성 상태:** `_root` 아래 GameObject를 켜고 끈 것(`activeSelf`)을 표본 간격과 관계없이 물리 스텝마다 확인해, 바뀐 track에 GameObject 활성 계단 커브로 기록합니다.
-  - 바뀐 것을 처음 본 스텝의 시각에 켜지거나 꺼지고, 처음부터 꺼져 있던 자식은 꺼진 채로 시작합니다. 두 스텝 사이에 껐다 다시 켠 것은 남지 않습니다.
-  - 루트 자신의 활성 상태는 기록하지 않습니다. 루트를 끄면 재생하는 Animation도 멈추기 때문입니다.
-  - 저장한 Prefab에는 녹화 시작 때의 활성 상태가 들어갑니다.
-- 키는 `_positionTolerance`(기본 0.005m)·`_rotationTolerance`(기본 0.5°) 이내로 줄입니다. 저장된 클립을 선형 재생했을 때 모든 물리 스텝에서 오차가 이 값 이하이고, 0이면 모든 스텝을 키로 남깁니다.
-- **커브 생략:** 움직이지 않은 루트에는 커브를 쓰지 않으므로 저장한 Prefab을 어디에 두어도 그 자리에서 재생됩니다.
-  - `_omitStillTracks`(기본 꺼짐)를 켜면, 모든 프레임이 첫 자세의 허용치 안에 있는 다른 track도 커브 없이 저장합니다.
-  - 그 track은 저장한 Prefab에 첫 자세를 넣어 오차를 허용치 안에 둡니다.
-- **클립 형식:** `_clipFormat`이 `LegacyPrefab`(기본)이면 Legacy 클립과 그것을 재생하는 Prefab을, `Generic`이면 Animator Controller에 넣을 Generic 클립만(·Reference) 저장합니다.
-  - Generic으로 저장할 때 같은 이름의 Legacy Prefab이 있으면, 그 Prefab이 재생할 수 없는 클립으로 덮이므로 저장 전에 실패합니다. Prefab을 지우거나 다른 이름을 씁니다.
-- Legacy Prefab에서는 Rigidbody·Collider·게임 스크립트 등을 제거합니다. 원본 계층은 바꾸지 않습니다.
-- **Reference:** `_saveReference`(기본 꺼짐)를 켜면 축약 전 원본 관찰값을 `.reference.asset`으로 함께 저장합니다. 클립 정확도를 나중에 확인할 때 쓰며, 샘플 비교가 이 파일을 읽습니다.
-  - 끈 채로 같은 클립을 덮어쓰면, 그 클립을 가리키던 이전 Reference는 새 클립과 맞지 않으므로 같은 저장에서 지웁니다(실패하면 함께 복원).
-- **실패와 중단:** 저장할 에셋 중 하나라도 실패하면 이전 파일을 복원하고 그 저장이 새로 만든 폴더 중 빈 것을 지우며, 실패는 예외가 아니라 `Result.Error`로 알립니다. 기록 중 비활성화되면 그때까지를 저장하고, 재컴파일은 저장이 끝날 때까지 미룹니다.
-
-샘플의 PHYSICS 모드에서 **RECORD**(`C`)를 누르면 6개 Rigidbody의 낙하 3.2초를 기록합니다.
-
-- 몸체는 녹화 시계로 0.4초에 놓입니다. 데모는 Legacy Prefab을 비교하므로, Recorder의 Clip Format이 Generic이면 녹화 전에 거부합니다.
-- 저장이 끝나면 왼쪽은 녹화 당시의 원본 자세를, 오른쪽은 저장된 Prefab의 Animation을 같은 시간축으로 재생하고 최대 위치·회전 차이를 표시합니다.
-- Play 진입이나 모드 전환만으로는 에셋을 저장하지 않습니다.
-
-<p align="center">
-  <img src="Docs/Images/feature-physics-recorded-original-comparison.png" alt="녹화 당시 원본 관찰값과 저장된 Prefab을 같은 시각에 재생해 161개 관찰 전부에서 최대 0.0048m / 0.48° 차이를 확인한 Game View" width="80%">
-</p>
-
-## 벤치마크
-
-`Dev/Benchmark/Scenes/OptimizeToolScaleBenchmark.unity`는 225·900·3,600개 Renderer에 대한 Combined / Backface / Occlusion 결과를 제공합니다. `1–4`로 결과를, `Q/E`로 규모를 바꿉니다.
-
-1. `Tools > OptimizeTool > Benchmark > Build Scale Benchmark Scene`, 이어서 `Build macOS Development Player`를 실행합니다. 활성 빌드 타깃은 macOS여야 하며, Apple Silicon ARM64·Metal·1920×1080이 필요합니다.
-2. Console에 나온 빌드 폴더의 `OptimizeToolBenchmark.app`을 `--app`으로 넘겨 저장소 루트에서 측정하고 요약합니다.
-
-```sh
-benchmark_app="/absolute/build/folder/OptimizeToolBenchmark.app"
-capture_root="/tmp/optimizetool-scale-$(date +%Y%m%d-%H%M%S)"
-
-python3 ToyProject/Assets/_OptimizeTool/Docs/Performance/run_player_benchmark.py \
-  --app "$benchmark_app" --output "$capture_root" \
-  --cubes 3600 --rounds 8 --repeats 3
-
-python3 ToyProject/Assets/_OptimizeTool/Docs/Performance/summarize_player_benchmark.py \
-  "$capture_root" --output "${capture_root}-summary.json"
-```
-
-GPU 부하 측정은 `Build GPU Benchmark Scene`과 `Build macOS GPU Benchmark Player`로 빌드한 뒤 `Docs/Performance/run_gpu_benchmark_suite.py`로 수집합니다. 측정 조건과 결과 형식은 TechnicalNotes에 있습니다.
-
-| API | 동작 |
-| --- | --- |
-| `OptimizeToolBenchmarkEditor.BuildBatch()` | `-executeMethod Common.OptimizeTool.Benchmark.Editor.OptimizeToolBenchmarkEditor.BuildBatch --optimize-build-output <폴더> [--optimize-gpu] [--optimize-arm64]`로 쓰는 batch 빌드 진입점입니다. 결과는 그 폴더의 `build-status.json`에 남습니다. `--optimize-arm64`는 Standalone 아키텍처 설정을 Apple Silicon으로 바꾸므로 따로 복제한 batch 프로젝트에서만 씁니다 |
-| `OptimizeToolPerformanceBenchmark.StartEditorRun(folder, rounds)` | Editor Play Mode에서 수집을 시작하고 벤치마크 컴포넌트를 돌려줍니다. `Tools > OptimizeTool > Benchmark > Capture Editor Play Mode`가 이것을 부릅니다 |
-| `Cancel()` | 진행 중인 수집을 멈춥니다. `error.txt`를 써서 부분 결과를 무효로 하고, 씬과 설정을 되돌린 뒤 `Completed`를 종료 코드 2로 알립니다. 이미 끝났으면 아무것도 하지 않습니다 |
-| `IsCompleted` / `Completed` | 모든 구간을 수집해 완료 파일을 게시했는지와, 끝날 때 한 번 오는 종료 코드(0 완료, 1 오류, 2 취소·중단)입니다 |
+- **Mesh, Editor:** `Tools > OptimizeTool > Benchmark > Build Scale Benchmark Scene`으로 씬을 만들고 Play한 뒤 `Capture Editor Play Mode`를 실행합니다. Console에 나온 폴더를 `_OptimizeTool` 폴더에서 `python3 Docs/Performance/analyze_benchmark.py --output summary.json <폴더>`로 요약합니다. 규모는 Play 중 `Q/E`로 바꿉니다.
+- **Mesh, Player:** `Build macOS Development Player`(macOS 타깃, Apple Silicon)로 빌드한 앱을 `Docs/Performance/run_player_benchmark.py`로 돌리고 `summarize_player_benchmark.py`로 요약합니다. 조건과 결과 형식은 TechnicalNotes의 [벤치마크](Docs/TechnicalNotes.md#벤치마크)에 있습니다.
+- **물리 대 재생:** `Tools > OptimizeTool > Benchmark > Measure Physics vs Playback`을 실행합니다(약 30초, Play Mode에 들어갔다 나옵니다).

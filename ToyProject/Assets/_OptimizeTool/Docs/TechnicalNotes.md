@@ -33,10 +33,11 @@ MeshFilter 수집 → 설정·입력 검증 → Readable·Normal 처리
 | `Common.OptimizeTool.Samples` / `.Samples.Editor` | `Samples/Scripts`, `Samples/Scripts/Editor` | 모두 / Editor | 위 시스템과 UGUI |
 | `Common.OptimizeTool.Benchmark` | `Dev/Benchmark` | Editor, 또는 `OPTIMIZETOOL_BENCHMARK`를 정의한 Player | Samples, URP |
 | `Common.OptimizeTool.Benchmark.Editor` | `Dev/Editor` | Editor | Benchmark, Samples, MeshOptimization, MeshOptimization.Editor, OptimizeTool.Editor |
+| `Common.OptimizeTool.Tests` / `.Tests.Fixtures` | `Dev/Tests`, `Dev/Tests/Fixtures` | Editor, `UNITY_INCLUDE_TESTS` / 모두, `UNITY_INCLUDE_TESTS` | 두 시스템의 Runtime·Editor, OptimizeTool.Editor, Fixtures, Test Framework |
 
 - Mesh 최적화와 Physics Recorder는 서로 참조하지 않습니다. 둘이 함께 쓰는 것은 Editor 전용 저장 규칙 `AssetFileTransaction` 하나입니다.
 - Runtime 어셈블리는 `UnityEditor`를 쓰지 않으므로 `#if UNITY_EDITOR`가 없습니다. 직렬화 필드도 Editor와 Player에서 같습니다.
-- `InternalsVisibleTo`는 각 Runtime 어셈블리가 자기 시스템의 Editor 어셈블리에만 엽니다. 공용 Editor 어셈블리는 public API만 두며, 샘플은 public API만 씁니다.
+- `InternalsVisibleTo`는 각 Runtime 어셈블리가 자기 시스템의 Editor 어셈블리에 엽니다. Physics Recorder의 두 어셈블리는 테스트 어셈블리에도 열어, 테스트가 take와 클립 빌더를 직접 부릅니다. Mesh 테스트는 public API와 직렬화 필드만 씁니다. 공용 Editor 어셈블리는 public API만 두며, 샘플은 public API만 씁니다.
 - **Mesh 컴포넌트**는 설정과 씬 출력 상태(`_generatedRoot`, `_sourceRendererStates`)만 갖습니다. 결합·베이크는 Editor 어셈블리의 확장 메서드 `MeshCombinerCommands`·`BackfaceCullMeshBakerCommands`가 수행합니다.
 - **`PhysicsRecorder`**는 캡처(`PhysicsTake`, 코루틴, fixed time)를 Runtime에서 합니다. 저장과 리로드 잠금은 `IPhysicsRecordingExporter`에 맡기고, Editor 어셈블리의 `PhysicsRecordingEditorExporter`가 `[InitializeOnLoad]`로 자신을 등록합니다. Exporter가 없는 Player에서는 `StartRecording`이 예외를 던집니다.
 
@@ -316,6 +317,20 @@ flowchart LR
 - 샘플 계층은 `Tools > OptimizeTool > Build Physics Recorder Demo`로 다시 만듭니다. `Build Showcase Assets`도 이 구성을 포함합니다.
 - 모드의 이름·그룹·버튼 정의는 `OptimizeToolSampleModes`에 있습니다. Mesh 통계 문자열은 캐시해 모드 변경 때 갱신하고, 물리 상태 표시는 상태 변화나 0.1초 간격으로 갱신합니다.
 
+## 테스트
+
+`Dev/Tests`의 `Common.OptimizeTool.Tests`(EditMode, NUnit)는 48개이고 약 8초 걸립니다. 범주는 `Shared`, `Mesh`, `Physics`입니다. `Benchmark` 범주의 측정 테스트는 Explicit이지만 어셈블리 이름 필터는 Explicit 테스트도 고르므로, 메뉴가 1분 안에 남긴 요청(`SessionState`)이 없으면 `Assert.Ignore`로 건너뜁니다.
+
+- **출력:** 모든 테스트는 `Assets/_OptimizeToolTestOutput` 아래에 쓰고, 끝나면 그 폴더를 지웁니다. 씬을 쓰는 테스트는 빈 씬에서 시작합니다.
+- **Play Mode:** 녹화 테스트는 Edit Mode 테스트 안에서 `EditorApplication.isPlaying`을 직접 켜고 끕니다. 이 프로젝트는 Enter Play Mode Options에서 도메인·씬 리로드를 끄므로 테스트와 그 씬이 전환 뒤에도 이어집니다. Test Framework의 `EnterPlayMode` 명령은 테스트 메서드 자신의 열거자에서만 받으므로 도우미가 쓰지 않습니다.
+- **Undo:** `Undo.PerformUndo`는 Editor 이벤트 없이 동작하지 않으므로, 명령이 끝난 뒤의 현재 그룹 하나만 `Undo.RevertAllDownToGroup`으로 되돌립니다. 명령이 여러 단계로 기록됐다면 일부만 되돌아가므로 "Undo 한 단계"를 함께 확인합니다.
+- **오차 보장 확인:** 축약 코드가 쓰는 오차 모델이 아니라 Unity의 실제 재생 결과를 기준으로 합니다.
+  - `PhysicsClipBuilderTests`는 흔들림이 섞인 250스텝 take를 직접 만들어, 축약한 클립을 `AnimationClip.SampleAnimation`으로 재생하고 애니메이션되는 모든 track의 모든 스텝을 관찰값과 비교합니다.
+  - `PhysicsRecorderTests`는 Play Mode에서 실제로 녹화해 저장한 `.anim`을 저장한 Prefab의 복제본에 재생하고, 모든 track과 스텝을 Reference와 비교합니다.
+- **문서 수치:** `MeshCombinerTests.SampleLayoutGivesTheDocumentedCounts`는 샘플의 9개 큐브 배치와 베이크 시점을 다시 만들어 README 표의 정점·삼각형 수와 빠지는 오브젝트 수를 확인하고, `Build Showcase Assets`가 저장한 샘플 Mesh도 같은 수인지 확인합니다.
+- **회귀:** Baker의 Undo 뒤 재베이크(Undo가 되돌리지 않는 새 파일의 소유), 녹화 중 켜고 끈 자식의 활성 커브, 녹화 중 생긴 바디가 시작 때 숨겨진 Prefab처럼 지난 평가에서 고친 동작도 확인합니다.
+- 테스트용 MonoBehaviour(`RequireComponent(typeof(Rigidbody))`가 있는 `BodyDrivenScript`)는 다른 모듈처럼 `Fixtures` 어셈블리에 둡니다.
+
 ## 벤치마크
 
 - 규모 샘플은 같은 Material의 정적 큐브를 직교 카메라 앞 3개 깊이 층으로 배치합니다. 규모마다 카메라와 화면 점유율을 고정하고 그림자·Light/Reflection Probe·GPU Instancing·Dynamic Batching을 끕니다. Collider는 베이크 후 제거합니다. Renderer 제출 비용과 기하 감소를 비교하는 조건이며 일반 게임 씬을 대표하지 않습니다.
@@ -331,6 +346,38 @@ flowchart LR
   - `Frame Timing is unavailable` 오류는 Player Settings의 Frame Timing Stats를 켜고 다시 빌드하면 풀립니다.
 - GPU 측정은 각 면을 64×64로 나눈 9·36·225개 큐브를 생성하고, Metal 계측 플러그인을 포함한 별도 Player를 빌드합니다. macOS Command Line Tools(`xcrun clang++`)가 필요합니다. 약 1.4 GiB의 고밀도 Mesh·씬·플러그인은 다시 만들 수 있으므로 Git에서 제외합니다.
 - GPU 스크립트는 오프스크린 Player로 비동기·GPU 완료 동기화·60 FPS 제한 조건을 교차 수집합니다. RenderTexture를 매 프레임 렌더하고 같은 커맨드 버퍼의 GPU 시작·종료 타임스탬프를 검증합니다. 그래픽이 필요하므로 `-nographics`를 쓰지 않습니다.
+
+- **Player 측정 절차:** `Tools > OptimizeTool > Benchmark > Build Scale Benchmark Scene`, 이어서 `Build macOS Development Player`를 실행합니다. 활성 빌드 타깃은 macOS여야 하며, Apple Silicon ARM64·Metal·1920×1080이 필요합니다. Console에 나온 빌드 폴더의 앱을 `--app`으로 넘겨 저장소 루트에서 측정하고 요약합니다.
+
+```sh
+benchmark_app="/absolute/build/folder/OptimizeToolBenchmark.app"
+capture_root="/tmp/optimizetool-scale-$(date +%Y%m%d-%H%M%S)"
+
+python3 ToyProject/Assets/_OptimizeTool/Docs/Performance/run_player_benchmark.py \
+  --app "$benchmark_app" --output "$capture_root" \
+  --cubes 3600 --rounds 8 --repeats 3
+
+python3 ToyProject/Assets/_OptimizeTool/Docs/Performance/summarize_player_benchmark.py \
+  "$capture_root" --output "${capture_root}-summary.json"
+```
+
+- **Editor 측정:** 규모 씬을 Play한 뒤 `Capture Editor Play Mode`(`OptimizeToolBenchmarkEditor.StartEditorCapture`)가 Game View를 1920×1080으로 고정하고 같은 수집기로 현재 규모를 잽니다. Player와 같은 CSV·메타데이터를 쓰므로 `analyze_benchmark.py`로 바로 요약합니다. README의 Editor 표는 규모마다 8라운드로 잰 값입니다.
+  - Draw Call·SetPass·삼각형 카운터는 Editor에서도 Player와 같은 값을 줍니다.
+  - CPU 시간에는 Editor 루프가 섞이므로 같은 Editor 안의 모드 간 비교로만 읽습니다. GPU 시간은 Editor 창 렌더링이 섞여 흔들리므로 README 표에서 뺐습니다.
+
+| API | 동작 |
+| --- | --- |
+| `OptimizeToolBenchmarkEditor.BuildBatch()` | `-executeMethod Common.OptimizeTool.Benchmark.Editor.OptimizeToolBenchmarkEditor.BuildBatch --optimize-build-output <폴더> [--optimize-gpu] [--optimize-arm64]`로 쓰는 batch 빌드 진입점입니다. 결과는 그 폴더의 `build-status.json`에 남습니다. `--optimize-arm64`는 Standalone 아키텍처 설정을 Apple Silicon으로 바꾸므로 따로 복제한 batch 프로젝트에서만 씁니다 |
+| `OptimizeToolPerformanceBenchmark.StartEditorRun(folder, rounds)` | Editor Play Mode에서 수집을 시작하고 벤치마크 컴포넌트를 돌려줍니다. `Capture Editor Play Mode`가 이것을 부릅니다 |
+| `Cancel()` | 진행 중인 수집을 멈춥니다. `error.txt`를 써서 부분 결과를 무효로 하고, 씬과 설정을 되돌린 뒤 `Completed`를 종료 코드 2로 알립니다. 이미 끝났으면 아무것도 하지 않습니다 |
+| `IsCompleted` / `Completed` | 모든 구간을 수집해 완료 파일을 게시했는지와, 끝날 때 한 번 오는 종료 코드(0 완료, 1 오류, 2 취소·중단)입니다 |
+
+- **물리 대 재생 측정(`PhysicsPlaybackBenchmark`):** `Tools > OptimizeTool > Benchmark > Measure Physics vs Playback`이 요청 시각을 남기고 `TestRunnerApi`로 이 테스트만 실행합니다. 요청이 1분 안에 실행되지 않으면 버려집니다. 바디 100·400·1,000개의 4초 take를 `PhysicsRecorder`로 저장한 뒤 두 비용을 Stopwatch로 잽니다.
+  - 물리는 같은 배치로 새로 만든 더미를 `SimulationMode.Script`에서 `Physics.Simulate(fixedDeltaTime)`로 take의 스텝 수만큼 돌립니다.
+  - 재생은 저장된 Legacy Prefab의 `AnimationState.time`을 60 fps 프레임 시각으로 옮기며 `Animation.Sample()`을 부릅니다.
+  - 두 합계를 240프레임으로 나눠 프레임당 비용으로 비교하고, 5회 반복의 중앙값을 씁니다. 렌더링은 들어가지 않습니다.
+  - 플레이어 루프 마커(`FixedUpdate.PhysicsFixedUpdate`, `PreLateUpdate.LegacyAnimationUpdate`)는 Editor의 `ProfilerRecorder`가 표본을 남기지 않아 쓰지 않습니다.
+  - 결과는 `Library/OptimizeToolBenchmarks/physics-playback.json`과 Console에 남습니다.
 
 ## 계측 결과 형식
 
