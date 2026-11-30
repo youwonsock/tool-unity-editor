@@ -21,7 +21,8 @@ namespace Common.OptimizeTool.Samples.Editor
         [MenuItem("Tools/OptimizeTool/Build Physics Recorder Demo")]
         public static void BuildPhysicsDemo()
         {
-            AssetFileTransaction.RequireEditMode();
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("Run this in Edit Mode.");
             GameObject root = PrefabUtility.LoadPrefabContents(OptimizeToolShowcaseEditor.PrefabPath);
             try
             {
