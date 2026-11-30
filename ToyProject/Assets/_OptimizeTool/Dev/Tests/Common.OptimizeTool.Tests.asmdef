@@ -1,0 +1,29 @@
+{
+    "name": "Common.OptimizeTool.Tests",
+    "rootNamespace": "Common.OptimizeTool.Tests",
+    "references": [
+        "Common.OptimizeTool.Editor",
+        "Common.OptimizeTool.MeshOptimization",
+        "Common.OptimizeTool.MeshOptimization.Editor",
+        "Common.OptimizeTool.PhysicsRecording",
+        "Common.OptimizeTool.PhysicsRecording.Editor",
+        "Common.OptimizeTool.Tests.Fixtures",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
