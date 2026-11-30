@@ -325,6 +325,7 @@ Inspector는 그룹마다 제목을 달고, 지금 Space Mode가 읽지 않는 �
 - 게시하지 못하고 끝난 빌드가 옮긴 영역도 남았다가 뒤따르는 빌드의 게시 때 지웁니다. Surface에서 거부된 빌드의 조회 결과는 staging에 남고 대체 빌드는 항상 Goal 플래그를 가지며, Volume에서는 남은 영역 때문에 뒤따르는 빌드가 장애물 결과를 재사용하지 못하고 그 영역(또는 전체)을 다시 조회하기 때문입니다.
 - `RequestRebuild`가 시작한 빌드가 버려지면 전체 조회 요청은 대신하는 빌드가 이어받습니다.
 - 목록이 64개를 넘으면 합쳐서 더 넓게 정지합니다(Surface는 XZ, Volume은 3D로 비교).
+- 조회는 영역마다 확인하지 않고 칸마다 표시를 한 번 읽습니다. 표시는 영역이 줄었거나(게시, 지우기) 격자가 바뀐 뒤 처음 칸을 물을 때 영역마다 닿는 칸을 다시 찍어 만들고, 영역이 더해지거나 넓어지면 그 영역의 칸만 바로 더 찍습니다. 칸이 영역에 닿는지는 예전처럼 칸 크기의 정육면체와 영역의 겹침(경계 포함, Surface는 XZ만)으로 판정하므로 답은 같습니다. 그래서 조회 비용은 영역 수와 상관없고, 영역이 바뀐 뒤 첫 조회가 영역이 덮는 칸 수만큼 비용을 냅니다.
 - 장애물 설정(Layer, Clearance 등)이 바뀌면 알린 그 순간부터 필드 전체가 불확실합니다. 비교 대상은 같은 격자·source의 마지막으로 받은 요청이라, 첫 빌드나 이전 설정으로 시작한 빌드가 게시되어도 새 설정으로 조회한 빌드가 게시될 때까지 정지합니다.
 - 다른 격자·source의 요청은 게시 필드를 버리므로, 그 뒤의 비교 대상에는 옛 게시 필드가 없습니다.
 
@@ -351,14 +352,17 @@ Inspector는 그룹마다 제목을 달고, 지금 Space Mode가 읽지 않는 �
 - 통지가 dirty 표시와 요청을 남기면 Scheduler가 Session을 진행합니다. 직접 `Pump()`하는 Bake와 미리보기는 호출자가 입력을 책임집니다.
 - 바닥·장애물·Goal·Modifier 영역 단계는 Physics 결과가 한 스냅샷이 되도록 한 프레임에 실행합니다. 그래서 `BuildPolicy`는 예산이 다 된 뒤에도 빌드 시작을 허락하고, 펌프마다 빌드를 하나만 시작합니다. 단, 풀이 중에 알린 Modifier 영역은 풀이가 끝나는 프레임에 다시 만듭니다.
 - 장애물 마스크를 다시 만들 때는 먼저 `Physics.SyncTransforms`를 한 번 합니다. 등록부도 Collider Bounds를 읽기 전에 sync하므로, Auto Sync Transforms가 꺼져 있어도 같은 프레임에 옮기고 알린 이동을 놓치지 않습니다.
-- BFS와 방향은 워커 스레드, Topology는 메인 스레드의 Burst입니다. 합성은 예산에 맞춰 나눕니다.
+- BFS와 방향은 워커 스레드에서 돌고 다음 프레임들에 완료를 확인합니다. Topology는 칸마다 나눠 워커 스레드에서 나란히 돌리고 그 자리에서 완료를 기다립니다(칸의 마스크가 고정된 입력만 읽으므로 결과는 같습니다). 합성은 예산에 맞춰 나눕니다.
 - Job의 float 계산(셀 중심, 내적, 정규화, 지면 투영, 영향 반경, 단차 비교, 바뀐 칸 비교)은 `FlowFieldSurfaceJobMath`가 연산마다 float로 반올림합니다. Editor는 Burst가 Job을 컴파일하기 전이나 Burst를 끈 동안 Job을 관리 코드로 돌리는데, Mono는 이어진 float 연산을 double로 계산한 뒤 한 번만 반올림하므로 Burst와 1 ulp 다를 수 있습니다. 반올림을 적어 두면 Burst 결과는 그대로이고 Mono도 같은 비트를 내므로, 빌드와 Bake는 어느 쪽으로 돌았든 같은 값입니다. Bake 검증의 단차 연결도 같은 함수로 봅니다. Volume3D Job은 거리를 정수나 double로 계산하고, float로 계산하는 것은 정수 방향의 정규화(연산 하나씩)와 단위 벡터나 0인 방향의 속도 판정뿐이라 결과가 갈리지 않으므로 이 규칙이 필요 없습니다.
 - Topology는 두 벌을 같은 Job으로 만듭니다.
   - Goal 범위 Topology는 Goal 영향 반경 안의 칸만 잇습니다. 방향 비트 d는 자기 칸, 이웃 칸, 대각선이면 양쪽 모서리 칸이 모두 영향 안일 때만 남습니다.
   - 지면 Topology는 영향과 상관없이 지면이 있고 막히지 않은 칸을 모두 잇습니다. 주체 층에 게시하고, 바뀐 칸 판정에는 넣지 않습니다.
   - `StaticBaked`는 Goal 범위 Topology를 Bake에서 읽고, 지면 Topology는 읽은 막힘으로 다시 만듭니다. Bake 형식은 그대로입니다.
 - 장애물 마스크가 바뀌면 막힘 합치기(정적 | 동적)와 탈출 방향 BFS(네 면 이웃)를 메인 스레드의 Burst Job 하나(`FlowFieldSurfaceEscapeJob`)로 합니다.
-- 지면 scan(`FlowFieldSurfaceGroundScan`)은 셀마다 아래로 쏘는 ray를 `RaycastCommand` 묶음(최대 1,024개)으로 워커 스레드에서 돌리고, 결과는 셀 순서대로 읽습니다. ray는 Ground Layer만 맞히고 trigger를 무시하며, 가장 가까운 hit 하나를 쓰고, back face는 `Physics.queriesHitBackfaces`를 따릅니다.
+- 지면 scan(`FlowFieldSurfaceGroundScan`)은 셀마다 아래로 쏘는 ray를 `RaycastCommand` 묶음으로 워커 스레드에서 돌립니다. ray는 Ground Layer만 맞히고 trigger를 무시하며, 가장 가까운 hit 하나를 쓰고, back face는 `Physics.queriesHitBackfaces`를 따릅니다.
+  - ray를 만드는 일과 hit을 칸의 높이·법선으로 읽는 일도 워커 스레드에서 칸마다 나눠 합니다. 이 두 Job은 Burst로 컴파일하지 않습니다. 메인 스레드에서 돌던 같은 관리 코드가 돌므로 높이와 법선의 비트가 그대로입니다.
+  - 런타임 빌드는 한 묶음에 최대 32,768개를 한 번에 돌리고, Editor Bake는 단계 예산에 맞춰 최대 1,024개씩 돌립니다. 진행 표시는 묶음을 돌리기 전에 그 묶음에서 시작하는 행마다 받습니다.
+  - scan이 끝난 지면의 검사(값이 유한한지, 법선, 지면 없는 칸의 이웃 마스크, 칸 수)와 높이 범위도 4,096칸씩 워커 스레드에서 같은 관리 코드로 돌리고, 묶음 결과는 칸 순서대로 합쳐 높이 범위가 같은 비트로 나옵니다.
 - 이웃 마스크는 Burst Job이 16,384셀씩 만듭니다.
 - Editor Bake는 같은 scan을 단계마다 2ms 예산으로 나눠 돌리고, 묶음은 직전 묶음의 ray당 시간으로 남은 예산에 맞게 줄입니다(최소 64개).
 - BFS가 예정된 빌드는 사전 합성을 생략하고, 완료 후 전체를 한 번 합성합니다.
@@ -398,7 +402,7 @@ Inspector는 그룹마다 제목을 달고, 지금 Space Mode가 읽지 않는 �
   - 새 격자나 Bake source, Stop, 재시작이 필드를 버리면 진행 중인 빌드는 다음 단계에서 멈춥니다.
 - **Surface2D:**
   - Goal마다 작업 공간과 풀이 backend를 따로 둡니다. 게시된 막힘으로 탈출 방향을 다시 만든 뒤, Goal 범위 Topology·BFS·Modifier 합성을 기본 Goal과 같은 코드로 돌립니다.
-  - 묶음의 모든 Goal의 준비(탈출 방향, 영향 범위, Topology)는 기본 Goal의 기본 단계처럼 예산과 상관없이 한 프레임에 돕니다. BFS는 Goal마다 워커 스레드에서 나란히 돌고, 합성은 프레임 예산에 맞춰 Goal 하나씩 나눠 진행합니다. 게시할 때 Goal 층 배열을 새로 할당합니다.
+  - 묶음의 모든 Goal의 준비(탈출 방향, 영향 범위, Topology)는 기본 Goal의 기본 단계처럼 예산과 상관없이 한 프레임에 돕니다. BFS는 Goal마다 워커 스레드에서 나란히 돌고, 합성은 프레임 예산에 맞춰 Goal 하나씩 나눠 진행합니다. 게시할 때 작업 공간을 Goal 층으로 복사하며, 그 Goal의 직전 게시가 대체한 층의 배열이 있으면 거기에 복사합니다(Volume3D의 Goal별 spare와 같습니다).
   - 기본 Goal 빌드가 아직 칸을 찾지 않은 Modifier(추가 Goal 빌드 중에 등록했거나 새 격자)는 이 합성에서 빠집니다. 그 입력이 추가 Goal을 다시 빌드하므로, 다음 결과에는 들어갑니다.
 - **Volume3D:**
   - Goal마다 BuildContext를 장애물 재사용 모드로 만듭니다. 막힘·Topology·탈출 방향은 게시된 주체 층을 그대로 쓰므로 Topology와 탈출 Job을 건너뜁니다.
@@ -613,7 +617,7 @@ Manager의 Obstacle Clearance, Max Slope, Max Step Height가 `Default` 유형입
 | --- | --- |
 | `Gate` | 두 샘플 씬 × Bake Mode 셋의 게시 필드 해시가 기록한 기준값과 같은지와 필드 불변식(Topology가 Goal 범위 안에만 있고, Goal Topology가 지면 Topology를 Goal 영향으로 거른 것과 같음), Edit Mode Bake 결과가 커밋된 Bake Asset과 같은지(모든 Job을 관리 코드로 돌린 Bake 포함, 탐침 Job으로 Burst와 관리 코드 실행을 확인), Surface Job의 float 계산이 관리 코드에서도 연산마다 반올림하는지(비트 단위), 입력 storm과 수명 storm(Play Mode, 그리고 seed를 고정한 Edit Mode) 뒤의 필드가 fresh Release·Init와 같은지 |
 | `Protocol` | 빌드 단계, 풀이 중 Stop·Release, 거부·폐기된 빌드, Default Direction 동기화, 증분 결과와 fresh 결과의 일치 |
-| `Safety` | 샘플 안전 규칙: 막힘·지면 없음·격자 밖·낙차로 향하는 움직이는 샘플이 없는지 |
+| `Safety` | 샘플 안전 규칙: 막힘·지면 없음·격자 밖·낙차로 향하는 움직이는 샘플이 없는지, 불확실 영역의 칸 표시가 영역 규칙과 모든 칸에서 같은지(seed를 고정한 영역 변화, 두 격자, 목록 상한 초과) |
 | `Obstacles` | 등록·해제·파괴·순간이동, 불확실 영역, 미등록 장애물 sweep, 격자 왕복, 한 번의 조회 상한(4,096)을 넘는 Surface2D 장애물 수(평평한 지면에서 한 번, 높낮이가 다른 지면에서 두 번 나눔, 한 칸의 조회가 상한에 닿으면 그 칸을 밝힌 Fault) |
 | `World` | World 영역: lattice·겹침·경계 칸 쌍, seed 탐색(Goal 칸 seed는 추가 Goal과 같은 필드, 여러 seed는 다중 출발 탐색과 같은 걸음 수), 닿는 두 영역과 하나의 Manager가 같은 걸음 수(두 모드), 경계를 넘는 이동 주체와 경계 너머 알림의 정지, 영역 밖 Goal, 장면 스트리밍, 공유 등록, StaticBaked 영역의 World Goal, 영역 Manager의 World Goal 변경 거부, 길이 끊긴 영역(두 모드)과 경계가 막힌 영역은 Manager 하나처럼 모든 칸이 멈추는 필드를 갖다가 길이 열리면 다시 빌드, 칸 없는 seed가 오면 그 앞에 시작한 빌드는 게시하지 않음, Goal이 옮겨도 멈추는 필드는 다시 빌드하지 않음, 같은 탐색의 옛 seed로 빌드된 필드가 epoch를 받는 갱신은 퍼지는 중, 닿을 수 있는 영역은 다른 영역이 나가도 매 프레임 필드 유지, 꺼진 영역의 나감(World Goal과 공유 등록을 돌려주고 켜면 다시 받음), 꺼진 채 Init한 Manager는 켜질 때 들어감, 같은 칸 안의 Goal 이동은 epoch 없음, 영역이 있는 동안 lattice 편집 되돌림, 끝난 수명의 등록 실패 기록 정리, World Bake(Goal 영역을 내린 뒤 이웃이 Goal 영역을 불러왔을 때와 같은 걸음 수를 가짐, Bake에 없는 영역과 Bake가 없을 때의 직선 추정, Bake 거부, Bake에 없는 영역 경고) |
 | `Agents` | Agent 유형: Manager 설정과 같은 유형은 같은 필드, 넓은 유형은 기본 유형의 막힘을 포함하고 연결을 넘지 않음, 장애물·Goal·Modifier·켜고 끄기가 모든 유형에 닿음(핸들러가 낸 입력, 핸들러보다 먼저 닿는 기본 Goal과 셀 다시 생성 포함), 유형의 잘못된 값과 개수 변경의 Fault, 재시도가 되돌리는 놓친 장애물과 Modifier(Fault 중 바뀐 Priority 포함), 옛 세션의 유형, StaticBaked 거부 |
