@@ -14,9 +14,12 @@ namespace Common.FlowField.Tests
 {
     /// <summary>
     /// Which areas a world Goal reaches and which areas a world holds. An area
-    /// no chain of touching areas links to the Goal's area drops its field,
-    /// and one walled off at its border has none, until a way opens again (in
-    /// both space modes for the cut). A disabled Manager leaves the world as
+    /// no chain of touching areas links to the Goal's area drops the field
+    /// that led there, and one walled off at its border never gets one; both
+    /// get a field that stops everywhere, as one Manager over the areas has,
+    /// until a way opens again (in both space modes for the cut). A field a
+    /// batch built from older seeds of the same search taking the epoch counts
+    /// as the epoch spreading. A disabled Manager leaves the world as
     /// an unloaded scene's area does, giving back the world's Goals and
     /// obstacles, and joins again when enabled; one initialized while
     /// disabled joins only once enabled, so a Manager never active leaves no
@@ -28,10 +31,10 @@ namespace Common.FlowField.Tests
     internal sealed class WorldReachTests : FlowFieldPlayTestBase
     {
         [UnityTest, Timeout(300000)]
-        public IEnumerator SurfaceCutOffAreaDropsItsField() => CutOffAreaDropsItsField(FlowFieldSpaceMode.Surface2D);
+        public IEnumerator SurfaceCutOffAreaStopsLeading() => CutOffAreaStopsLeading(FlowFieldSpaceMode.Surface2D);
 
         [UnityTest, Timeout(300000)]
-        public IEnumerator VolumeCutOffAreaDropsItsField() => CutOffAreaDropsItsField(FlowFieldSpaceMode.Volume3D);
+        public IEnumerator VolumeCutOffAreaStopsLeading() => CutOffAreaStopsLeading(FlowFieldSpaceMode.Volume3D);
 
         // The areas join against the way the Goal spreads (C, B, A), and an
         // area that touches none of them leaves, so a new epoch spreads from
@@ -49,23 +52,24 @@ namespace Common.FlowField.Tests
             FlowFieldManager far = CreateManager("Far", FlowFieldSpaceMode.Surface2D, new Vector3(0f, 0f, 12f), new Vector3(4f, 4f, 4f), world);
             yield return WaitQuiet(a, b, c, far);
             FlowFieldGoalHandle goal = world.AddGoal(FlowFieldGoalKind.Shared, FlowFieldGoalRequest.Position(new Vector3(1.5f, 0f, 5.5f)));
-            yield return WaitFor(() => c.IsGoalReady(goal), "C builds the world Goal");
+            yield return WaitFor(() => Leads(c, goal), "C builds the world Goal");
             yield return WaitQuiet(a, b, c, far);
-            Assert.That(far.IsGoalReady(goal), Is.False, "An area that touches none has no field.");
+            Assert.That(StopsEverywhere(far.Session.GoalField(goal.Id)), Is.True, "An area that touches none leads nowhere.");
 
             Object.Destroy(far.gameObject);
             for (int frame = 0; frame < 60; frame++)
             {
                 yield return null;
-                Assert.That(c.IsGoalReady(goal), Is.True, "C lost its field at frame " + frame + " while the epoch spread.");
+                Assert.That(Leads(c, goal), Is.True, "C lost its way to the Goal at frame " + frame + " while the epoch spread.");
             }
             Assert.That(world.IsGoalReady(goal), Is.True);
         }
 
-        // A walled off at B's border: B has no field; the wall goes and B
-        // reaches the Goal.
+        // A walled off at B's border: B's field stops everywhere and reads
+        // as one Manager over both areas reads there, so the world is ready;
+        // the wall goes and B reaches the Goal.
         [UnityTest, Timeout(300000)]
-        public IEnumerator WalledAreaHasNoField()
+        public IEnumerator WalledAreaStopsAsOneManagerDoes()
         {
             yield return EnterEmptyPlayMode();
             FlowFieldWorld world = CreateWorld(FlowFieldSpaceMode.Surface2D);
@@ -78,22 +82,49 @@ namespace Common.FlowField.Tests
             Physics.SyncTransforms();
             FlowFieldManager a = CreateManager("A", FlowFieldSpaceMode.Surface2D, Vector3.zero, new Vector3(10f, 4f, 10f), world);
             FlowFieldManager b = CreateManager("B", FlowFieldSpaceMode.Surface2D, new Vector3(10f, 0f, 0f), new Vector3(10f, 4f, 10f), world);
-            yield return WaitQuiet(a, b);
-            FlowFieldGoalHandle goal = world.AddGoal(FlowFieldGoalKind.Shared, FlowFieldGoalRequest.Position(new Vector3(1.5f, 0f, 5.5f)));
+            FlowFieldManager one = CreateManager("One", FlowFieldSpaceMode.Surface2D, Vector3.zero, new Vector3(20f, 4f, 10f), null);
+            yield return WaitQuiet(a, b, one);
+            Vector3 goalPosition = new Vector3(1.5f, 0f, 5.5f);
+            FlowFieldGoalHandle goal = world.AddGoal(FlowFieldGoalKind.Shared, FlowFieldGoalRequest.Position(goalPosition));
+            FlowFieldGoalHandle oneGoal = one.AddGoal(FlowFieldGoalKind.Shared, FlowFieldGoalRequest.Position(goalPosition));
 
-            // The epoch spreads without reaching B, which then has seeds with no cell.
+            // The epoch spreads without reaching B, which then has seeds with
+            // no cell and builds a field that stops everywhere.
             yield return WaitFor(() => a.IsGoalReady(goal) && b.Session.Goals.Find(goal.Id)?.Seeds != null, "the epoch has spread");
             Assert.That(b.Session.Goals.Find(goal.Id).Seeds.Count, Is.EqualTo(0));
-            Assert.That(b.IsGoalReady(goal), Is.False, "A walled off area has no field.");
-            Assert.That(b.Session.GoalField(goal.Id), Is.Null);
-            Assert.That(world.IsGoalReady(goal), Is.False);
+            yield return WaitFor(() => world.IsGoalReady(goal) && one.IsGoalReady(oneGoal), "every area has a field");
+            Assert.That(StopsEverywhere(b.Session.GoalField(goal.Id)), Is.True, "A walled off area leads nowhere.");
+            FlowFieldField oneField = one.Session.GoalField(oneGoal.Id);
+            FlowFieldField bField = b.Session.GoalField(goal.Id);
+            for (int z = 0; z < 10; z++)
+            {
+                for (int x = 0; x < 10; x++)
+                {
+                    int cell = bField.Grid.ToFlatIndex(x, z);
+                    Assert.That(bField.Goal.Distances[cell],
+                        Is.EqualTo(oneField.Goal.Distances[oneField.Grid.ToFlatIndex(x + 10, z)]), $"B's steps at ({x}, {z})");
+                    // A blocked cell's escape reads the cells of its own grid.
+                    if (bField.Goal.NextCells[cell] == FlowFieldNextCell.Blocked)
+                        continue;
+                    Vector3 position = new Vector3(10.5f + x, 0f, 0.5f + z);
+                    bool worldSampled = world.TrySample(position, goal, out FlowFieldSample worldSample);
+                    bool oneSampled = one.TrySample(position, oneGoal, out FlowFieldSample oneSample);
+                    Assert.That(worldSampled, Is.True, $"B's read at ({x}, {z})");
+                    Assert.That(oneSampled, Is.True, $"One's read at ({x + 10}, {z})");
+                    Assert.That(worldSample.SpeedMultiplier, Is.EqualTo(oneSample.SpeedMultiplier), $"B's speed at ({x}, {z})");
+                    Assert.That(worldSample.Direction, Is.EqualTo(oneSample.Direction), $"B's direction at ({x}, {z})");
+                }
+            }
+            Assert.That(world.TrySample(new Vector3(15.5f, 0f, 5.5f), goal, out FlowFieldSample stopped), Is.True);
+            Assert.That(stopped.SpeedMultiplier, Is.EqualTo(0f));
+            Object.Destroy(one.gameObject);
 
             Bounds bounds = wall.GetComponent<Collider>().bounds;
             Object.DestroyImmediate(wall);
             Physics.SyncTransforms();
             a.NotifyObstacleRegionDirty(bounds);
             b.NotifyObstacleRegionDirty(bounds);
-            yield return WaitFor(() => world.IsGoalReady(goal), "B reaches the Goal once the wall is gone");
+            yield return WaitFor(() => Leads(b, goal), "B reaches the Goal once the wall is gone");
             FlowFieldField field = b.Session.GoalField(goal.Id);
             Assert.That(field.Goal.Distances[field.Grid.ToFlatIndex(9, 5)], Is.Not.EqualTo(FlowFieldGoalLayer.Unreachable));
         }
@@ -286,9 +317,48 @@ namespace Common.FlowField.Tests
             Assert.That(RefusalCount(world), Is.EqualTo(0), "A refusal of a disposed session stayed.");
         }
 
-        // A–B–C with the Goal in A: B's scene unloads, so C is cut off and
-        // drops its field; B comes back and C reaches the Goal again.
-        private IEnumerator CutOffAreaDropsItsField(FlowFieldSpaceMode mode)
+        // A batch that began under the last epoch publishes its field with
+        // those seeds, while the area's seeds of the same search already
+        // carry the new epoch. The update that gives the field the epoch is
+        // the epoch spreading: the areas behind take the field's steps only at
+        // the next update, so an update that only does this is not quiet, or
+        // they would count as unreached and lose their way.
+        [UnityTest, Timeout(300000)]
+        public IEnumerator FieldTakingTheEpochIsNotQuiet()
+        {
+            yield return EnterEmptyPlayMode();
+            FlowFieldWorld world = CreateWorld(FlowFieldSpaceMode.Surface2D);
+            CreateGround();
+            FlowFieldManager a = CreateManager("A", FlowFieldSpaceMode.Surface2D, Vector3.zero, new Vector3(10f, 4f, 10f), world);
+            yield return WaitQuiet(a);
+            FlowFieldGoalHandle goal = world.AddGoal(FlowFieldGoalKind.Shared, FlowFieldGoalRequest.Position(new Vector3(1.5f, 0f, 5.5f)));
+            yield return WaitFor(() => a.IsGoalReady(goal) && world.Areas.Goals.IsSettled, "the world Goal settles");
+            int revision = a.Revision;
+
+            FlowFieldGoalSet.Entry entry = a.Session.Goals.Find(goal.Id);
+            FlowFieldGoalSeeds seeds = entry.Seeds;
+            entry.BuiltSeeds = new FlowFieldGoalSeeds(
+                (int[])seeds.Cells.Clone(),
+                (int[])seeds.Costs.Clone(),
+                (int[])seeds.Directions.Clone(),
+                (float[])seeds.Heights.Clone(),
+                seeds.GoalCell,
+                seeds.GoalX,
+                seeds.GoalY,
+                seeds.GoalZ,
+                seeds.Epoch - 1);
+            world.Areas.Goals.Update();
+            Assert.That(entry.BuiltSeeds.Epoch, Is.EqualTo(seeds.Epoch), "The field takes the epoch.");
+            Assert.That(world.Areas.Goals.IsSettled, Is.False, "The update that gave the field the epoch was quiet.");
+
+            yield return WaitFor(() => world.Areas.Goals.IsSettled, "the world Goal settles again");
+            Assert.That(a.Revision, Is.EqualTo(revision), "Taking the epoch built a field.");
+        }
+
+        // A–B–C with the Goal in A: B's scene unloads, so C is cut off, drops
+        // its field and builds one that stops everywhere; B comes back and C
+        // reaches the Goal again.
+        private IEnumerator CutOffAreaStopsLeading(FlowFieldSpaceMode mode)
         {
             yield return EnterEmptyPlayMode();
             bool volume = mode == FlowFieldSpaceMode.Volume3D;
@@ -307,14 +377,27 @@ namespace Common.FlowField.Tests
             yield return WaitQuiet(a, b, c);
 
             Object.Destroy(b.gameObject);
-            yield return WaitFor(() => !c.IsGoalReady(goal), "C drops the field no way reaches");
-            Assert.That(c.Session.GoalField(goal.Id), Is.Null);
-            Assert.That(c.TrySample(new Vector3(width * 2f + 4.5f, y, 4.5f), goal, out _), Is.False);
-            Assert.That(a.IsGoalReady(goal), Is.True, "The area holding the Goal keeps its field.");
-            Assert.That(world.IsGoalReady(goal), Is.False);
+            // From the update that cuts C off, C never leads along the old
+            // way. The field may stop everywhere by then (a Surface batch
+            // with no seed cell publishes in the pump that follows the
+            // update); SeededGoalTests covers the field in between.
+            yield return WaitFor(() => c.Session.Goals.Find(goal.Id).Seeds?.Count == 0, "the world cuts C off");
+            float deadline = Time.realtimeSinceStartup + SettleTimeoutSeconds;
+            while (!c.IsGoalReady(goal))
+            {
+                Assert.That(c.Session.GoalField(goal.Id), Is.Null, "C kept the field that led through B.");
+                if (Time.realtimeSinceStartup > deadline)
+                    Assert.Fail("C never built its field again: " + FlowFieldPlayScene.Describe());
+                yield return null;
+            }
+            Assert.That(StopsEverywhere(c.Session.GoalField(goal.Id)), Is.True, "C's field leads nowhere.");
+            Assert.That(c.TrySample(new Vector3(width * 2f + 4.5f, y, 4.5f), goal, out FlowFieldSample sample), Is.True);
+            Assert.That(sample.SpeedMultiplier, Is.EqualTo(0f));
+            Assert.That(Leads(a, goal), Is.True, "The area holding the Goal keeps its way.");
+            Assert.That(world.IsGoalReady(goal), Is.True, "Every area has a field.");
 
             b = CreateManager("B", mode, new Vector3(width, 0f, 0f), size, world);
-            yield return WaitFor(() => world.IsGoalReady(goal), "C reaches the Goal through B again");
+            yield return WaitFor(() => Leads(c, goal), "C reaches the Goal through B again");
             FlowFieldField field = c.Session.GoalField(goal.Id);
             int far = volume
                 ? field.Grid.ToFlatIndex(field.Grid.Width - 1, 1, 4)
@@ -336,6 +419,20 @@ namespace Common.FlowField.Tests
 
         private static int SeedEpoch(FlowFieldManager manager, FlowFieldGoalHandle goal)
             => manager.Session.Goals.Find(goal.Id).Seeds.Epoch;
+
+        // The area's field of the world Goal leads to it from some cell.
+        private static bool Leads(FlowFieldManager manager, FlowFieldGoalHandle goal)
+        {
+            FlowFieldField field = manager.Session.GoalField(goal.Id);
+            if (!manager.IsGoalReady(goal) || field?.Goal.Distances == null)
+                return false;
+            for (int i = 0; i < field.Grid.CellCount; i++)
+            {
+                if (field.Goal.Distances[i] != FlowFieldGoalLayer.Unreachable)
+                    return true;
+            }
+            return false;
+        }
 
         private static int RefusalCount(FlowFieldWorld world)
         {

@@ -89,6 +89,21 @@ namespace Common.FlowField.Tests
             return manager;
         }
 
+        // A world Goal's field of an area no way reaches: no cell leads anywhere.
+        internal static bool StopsEverywhere(FlowFieldField field)
+        {
+            if (field?.Goal.Distances == null)
+                return false;
+            for (int i = 0; i < field.Grid.CellCount; i++)
+            {
+                int next = field.Goal.NextCells[i];
+                if (field.Goal.Distances[i] != FlowFieldGoalLayer.Unreachable
+                    || next != FlowFieldNextCell.Unreachable && next != FlowFieldNextCell.Blocked)
+                    return false;
+            }
+            return true;
+        }
+
         // Ready, then nothing published for a second: the world's seeds have
         // spread through every area.
         internal static IEnumerator WaitUntilSettled(

@@ -123,7 +123,9 @@ namespace Common.FlowField.Tests
         }
 
         // A world Goal inside the wall starts from the nearest walkable cell,
-        // and an area that touches no other one gets no field for it.
+        // and an area that touches no other one gets a field that stops
+        // everywhere, so the world is ready; that field stays as it is when
+        // the Goal moves.
         [UnityTest, Timeout(300000)]
         public IEnumerator GoalInAWallAndAnIsolatedArea()
         {
@@ -148,9 +150,28 @@ namespace Common.FlowField.Tests
             FlowFieldField fieldB = b.Session.GoalField(goal.Id);
             Assert.That(fieldB.Goal.Distances[fieldB.Grid.ToFlatIndex(5, 1)], Is.Not.EqualTo(FlowFieldGoalLayer.Unreachable),
                 "A Goal in the wall must start from the nearest walkable cell.");
-            Assert.That(far.IsGoalReady(goal), Is.False, "An isolated area has no field for a Goal it cannot reach.");
-            Assert.That(far.Session.GoalField(goal.Id), Is.Null);
-            Assert.That(world.IsGoalReady(goal), Is.False, "The world is not ready while an area has no field.");
+            Assert.That(far.IsGoalReady(goal), Is.True, "An isolated area has a field for a Goal it cannot reach.");
+            Assert.That(StopsEverywhere(far.Session.GoalField(goal.Id)), Is.True, "Its field leads nowhere.");
+            Assert.That(far.TrySample(new Vector3(1.5f, 0f, 13.5f), goal, out FlowFieldSample sample), Is.True);
+            Assert.That(sample.SpeedMultiplier, Is.EqualTo(0f));
+            Assert.That(world.IsGoalReady(goal), Is.True, "Every area has a field.");
+
+            // The Goal moves to another cell: the isolated area's seeds still
+            // have no cell, the same search, so it builds nothing.
+            FlowFieldGoalSet.Entry farEntry = far.Session.Goals.Find(goal.Id);
+            int farRequest = farEntry.RequestRevision;
+            int epoch = farEntry.Seeds.Epoch;
+            Assert.That(world.SetGoal(goal, FlowFieldGoalRequest.Position(new Vector3(12.5f, 0f, 2.5f))), Is.True);
+            deadline = Time.realtimeSinceStartup + SettleTimeoutSeconds;
+            while (far.Session.Goals.Find(goal.Id).Seeds.Epoch == epoch)
+            {
+                if (Time.realtimeSinceStartup > deadline)
+                    Assert.Fail("The new epoch never reached the isolated area: " + FlowFieldPlayScene.Describe());
+                yield return null;
+            }
+            yield return WaitUntilSettled(a, b, world, goal);
+            Assert.That(far.Session.Goals.Find(goal.Id).RequestRevision, Is.EqualTo(farRequest),
+                "The isolated area built its field again for the moved Goal.");
         }
 
         // B joins first and an obstacle notice in A arrives every frame: the
