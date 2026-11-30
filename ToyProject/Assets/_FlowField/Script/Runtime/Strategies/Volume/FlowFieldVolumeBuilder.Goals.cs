@@ -193,7 +193,7 @@ namespace Common.FlowField
             {
                 FlowFieldVolumeGoalBatch.Item item = batch.Items[i];
                 // A removed Goal, or a world Goal no way reaches any more.
-                if (!ReferenceEquals(goals.Find(item.Entry.Id), item.Entry) || !FlowFieldGoalSet.HasSearch(item.Entry))
+                if (!ReferenceEquals(goals.Find(item.Entry.Id), item.Entry) || FlowFieldGoalSet.IsCutOff(item.Entry, item.Build.Seeds))
                     continue;
                 BuildContext build = item.Build;
                 // The solve has resolved the Goal; an anchor flag never
