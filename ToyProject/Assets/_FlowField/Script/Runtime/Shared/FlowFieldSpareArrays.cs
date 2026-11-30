@@ -62,8 +62,8 @@ namespace Common.FlowField
             Keep(ref Next, replaced.Goal.NextCells, next.Goal.NextCells);
             Keep(ref Directions, replaced.Goal.BaseDirections, next.Goal.BaseDirections);
             Keep(ref Speeds, replaced.Goal.BaseSpeeds, next.Goal.BaseSpeeds);
-            Keep(ref FinalDirections, replaced.Goal.FinalDirections, next.Goal.FinalDirections);
-            Keep(ref FinalSpeeds, replaced.Goal.FinalSpeeds, next.Goal.FinalSpeeds);
+            KeepFinal(ref FinalDirections, replaced.Goal.FinalDirections, replaced.Goal.BaseDirections, next.Goal.FinalDirections, next.Goal.BaseDirections);
+            KeepFinal(ref FinalSpeeds, replaced.Goal.FinalSpeeds, replaced.Goal.BaseSpeeds, next.Goal.FinalSpeeds, next.Goal.BaseSpeeds);
             Keep(ref ModifierInfluence, replaced.Goal.ModifierInfluence, next.Goal.ModifierInfluence);
         }
 
@@ -80,8 +80,8 @@ namespace Common.FlowField
             Keep(ref Next, replaced.NextCells, next.NextCells);
             Keep(ref Directions, replaced.BaseDirections, next.BaseDirections);
             Keep(ref Speeds, replaced.BaseSpeeds, next.BaseSpeeds);
-            Keep(ref FinalDirections, replaced.FinalDirections, next.FinalDirections);
-            Keep(ref FinalSpeeds, replaced.FinalSpeeds, next.FinalSpeeds);
+            KeepFinal(ref FinalDirections, replaced.FinalDirections, replaced.BaseDirections, next.FinalDirections, next.BaseDirections);
+            KeepFinal(ref FinalSpeeds, replaced.FinalSpeeds, replaced.BaseSpeeds, next.FinalSpeeds, next.BaseSpeeds);
             Keep(ref Costs, replaced.Distances, next.Distances);
         }
 
@@ -104,6 +104,16 @@ namespace Common.FlowField
         {
             if (replaced != null && !ReferenceEquals(replaced, current))
                 slot = replaced;
+        }
+
+        // A Volume3D final array with no Modifier is the base array itself:
+        // it comes back once, as a base array, and is never kept twice. One
+        // the next field reads as its base stays out too.
+        private static void KeepFinal<T>(ref T[] slot, T[] replaced, T[] replacedBase, T[] current, T[] currentBase)
+        {
+            if (ReferenceEquals(replaced, replacedBase) || ReferenceEquals(replaced, currentBase))
+                return;
+            Keep(ref slot, replaced, current);
         }
 
         internal void Clear()
