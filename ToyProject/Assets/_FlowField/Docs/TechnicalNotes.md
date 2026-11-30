@@ -40,8 +40,8 @@ Inspector는 그룹마다 제목을 달고, 지금 Space Mode가 읽지 않는 �
 | Additional Agent Types | Name, Clearance, Max Slope, Max Step Height | 위 설정(`Default` 유형) 밖의 주체 유형입니다(최대 2개). 유형마다 자기 Clearance와 Surface2D의 Max Slope·Max Step Height로 따로 빌드한 필드를 가지고, `TryGetAgentType(name, out type)`으로 찾은 유형으로 조회합니다. 개수와 이름은 `Release()` 뒤에 바꿉니다. `StaticBaked`에서는 쓸 수 없고, `BakedBase`에서는 Bake 대신 장면을 scan합니다. 규칙은 [Agent 유형](#agent-유형) |
 | Flow | Default Direction | Goal이 없거나 Goal 영향 밖인 셀의 방향입니다. |
 | | Goal Influence Radius | 0이면 격자 전체가 Goal로 흐르고, 양수면 Goal 중심의 그 반경 구 안만 Goal로 흐릅니다. 영향 안에서 Goal로 갈 길이 없는 셀은 멈춥니다. |
-| (그룹 없음) | World | 이 Manager가 영역이 될 `FlowFieldWorld`입니다. 격자 원점이 world의 lattice 위에 있어야 하고 다른 영역과 겹치면 안 됩니다. `Release()` 뒤에만 바꿉니다 |
 | (그룹 없음) | Goal Transform | Init과 Bake가 한 번 읽는 초기 Goal입니다. 이후 이동은 `SetGoal()`이나 `FlowFieldGoalTarget`으로 알립니다. |
+| (그룹 없음) | World | 이 Manager가 영역이 될 `FlowFieldWorld`입니다. 격자 원점이 world의 lattice 위에 있어야 하고 다른 영역과 겹치면 안 됩니다. `Release()` 뒤에만 바꿉니다 |
 | Mode | Space Mode | `Surface2D` 또는 `Volume3D`입니다. Play 중 세션이 초기화돼 있거나 Faulted인 동안 잠기므로 `Release()` 뒤에 바꿉니다. |
 | | Bake Mode | `RuntimeDynamic`, `StaticBaked`, `BakedBase` 중 하나입니다. Play 중에는 잠깁니다. |
 | | Surface / Volume | Bake Mode가 Asset을 쓸 때만 보이는 Bake Asset 칸입니다. [Bake](#bake)가 채웁니다. |
@@ -150,7 +150,7 @@ Inspector는 그룹마다 제목을 달고, 지금 Space Mode가 읽지 않는 �
 
 ### Builder
 
-- 모드마다 다른 일은 `IFlowFieldSpaceBuilder`의 두 구현 `FlowFieldSurfaceBuilder`, `FlowFieldVolumeBuilder`가 맡습니다. 두 Builder의 partial 파일은 같은 구성입니다: 본체(상태, 요청 수락, 수명 훅), `*.Build.cs`(빌드 단계), `*.Config.cs`(설정 검사와 요청), `*.Inputs.cs`(장애물·Modifier 입력), `*.Reads.cs`(게시 필드, 격자, 정보, Bake 내보내기).
+- 모드마다 다른 일은 `IFlowFieldSpaceBuilder`의 두 구현 `FlowFieldSurfaceBuilder`, `FlowFieldVolumeBuilder`가 맡습니다. 두 Builder의 partial 파일은 같은 구성입니다: 본체(상태, 요청 수락, 수명 훅), `*.Build.cs`(빌드 단계), `*.Config.cs`(설정 검사와 요청), `*.Inputs.cs`(장애물·Modifier 입력), `*.Reads.cs`(게시 필드, 격자, 정보, Bake 내보내기), `*.Goals.cs`([추가 Goal](#추가-goal)).
 - 요청: `Initialize(bakeMode)`, `SubmitConfig`. Session이 정한 Bake Mode를 `Initialize`에서 받아 다음 `Initialize`까지 보관하고, 설정 스냅샷의 Bake Mode는 읽지 않습니다. 실행 중이 아닌 세션은 Session이 입력을 거부하므로 Builder는 수명을 검사하지 않습니다.
 - 빌드: `TryBeginBuild`가 빌드 객체를 돌려주고, `BuildPolicy`가 한 Pump에 시작할 수 있는 빌드를 정합니다. Surface는 `FlowFieldSurfaceBuild`(phase, 진행 중인 합성, 게시 인자, 프레임 예산), Volume은 `FlowFieldVolumeBuildContext`가 빌드이고, 추가 Goal은 두 모드 모두 Goal 묶음 빌드(`FlowFieldSurfaceGoalBatch`, `FlowFieldVolumeGoalBatch`)입니다. 한 Builder는 빌드를 하나씩 돌립니다. Session은 `HasPendingRequest`(scheduler가 할 일이 있는지)와 `HasOwedInput`(진행 중인 빌드에 없는 입력)을 따로 읽습니다.
 - 상태: 다음 빌드가 갚을 입력은 입력 ledger(`FlowFieldSurfaceInputLedger`, `FlowFieldVolumeInputLedger`)에, 게시 필드는 store(`FlowFieldSurfaceFieldStore`, `FlowFieldVolumeFieldStore`)에 있고, `FlowFieldSurfaceState`에는 staging 데이터만 남습니다. Surface base 단계는 빌드 도중에도 ledger의 dirty 상태를 고쳐 쓰므로, 빌드를 시작할 때 복사하지 않습니다.
@@ -488,6 +488,12 @@ Manager의 Obstacle Clearance, Max Slope, Max Step Height가 `Default` 유형입
   - 매 프레임 빌드 전에 새로 들어온 영역, Fault 뒤 재시작한 영역, 다시 Init한 영역이 빠진 등록을 받습니다(`FlowFieldWorldRegistrations`). StaticBaked 영역은 받지 않고, 한 영역의 실패(예: 같은 Priority)는 한 번 로그로 남기고 그 영역 세션이 다시 시작할 때까지 다시 시도하지 않으며, 다른 영역을 막지 않습니다. 끝난 세션 수명이나 없어진 등록의 실패 기록은 지웁니다. 꺼진 영역은 공유 등록을 돌려주고, 켜면 다시 받습니다.
   - World 해제는 각 Manager에서 그 Collider나 Modifier를 해제하므로, 같은 대상을 Manager에 따로 등록했다면 그것도 풀립니다. Manager를 끌 때 돌려주는 공유 등록도 같아서, 켜면 world 등록으로만 돌아옵니다.
 
+- **한계:**
+  - **옮긴 직후 섞임:** Goal을 옮기면 Goal을 품은 영역은 바로 새 위치를 seed로 쓰지만, 새 epoch는 지금 epoch가 퍼지기를 마치거나 30프레임이 지나야 시작합니다. 그동안 그 영역은 새 Goal 칸과 지금 epoch의 이웃 필드(옛 위치로 가는 걸음 수)를 함께 seed로 써서, 두 곳으로 가는 길이 섞인 필드를 잠시 가질 수 있습니다. 새 epoch가 퍼지면 사라집니다.
+  - **계속 움직이는 Goal:** 입력이 계속 바뀌면 30프레임마다 새 epoch가 시작되고, epoch는 영역 하나를 지날 때마다 그 영역의 빌드 한 번이 걸립니다. 그래서 30프레임 안에 닿지 못하는 먼 영역(영역 빌드가 2~5프레임이면 대략 6~15개 너머)은 옛 epoch의 필드에 머뭅니다. 입력이 멈추면 끝까지 퍼집니다.
+  - **epoch마다 여러 번 빌드:** 영역은 seed가 바뀔 때마다 빌드합니다. Goal을 품은 영역은 새 epoch의 첫 갱신에서 이웃 seed 없이 한 번 빌드하고, 이웃이 새 epoch의 필드를 게시해 seed가 늘면 한 번 더 빌드합니다. 다른 영역도 새 필드가 이웃마다 따로 도착하면 그만큼 다시 빌드합니다.
+  - **Cell Size와 lattice 허용 오차:** World와 Manager의 Cell Size는 0.0001까지, 격자 원점은 lattice에서 0.001칸까지 차이를 받아들입니다. Cell Size의 차이는 영역 안에서 칸 수만큼 쌓이므로, 모든 영역과 World에 같은 Cell Size 값을 쓰고 원점은 lattice 위에 정확히 둡니다.
+
 ## Modifier
 
 - 적용 여부는 두 모드 모두 `FlowFieldVectorUtility.CanApplyModifier`로 판정합니다. 막힌 셀, Goal Anchor, 도달할 수 없는 셀, 기본 방향이 0인 셀에는 적용하지 않습니다.
@@ -642,6 +648,7 @@ Manager의 Obstacle Clearance, Max Slope, Max Step Height가 `Default` 유형입
 - **상황:** 첫 측정 전에 한 번 빌드해 초기화를 뺍니다. 그다음 Goal 이동(두 모서리를 번갈아), 등록 장애물 이동(6 m씩 왕복 후 `NotifyDynamicObstacleMoved`), Surface2D의 바닥 형상 변경(지면 Layer의 높은 판을 켜고 끈 뒤 `NotifyCellsDirty`)을 5회씩, 첫 빌드(`Release` 뒤 `Init`)를 3회 잽니다.
 - **값:** 반영까지의 프레임은 `IsReady && !IsRebuilding`이 될 때까지 진행한 횟수이고, 지연은 프레임마다 16.7 ms와 진행 시간 중 긴 쪽을 더한 값입니다. 메인 스레드 시간은 `PumpAll` 시간의 합이고, 가장 긴 프레임은 반복마다 가장 긴 진행 한 번입니다. 반복의 중앙값을 남기고, 가장 긴 프레임은 반복 중 최댓값도 남깁니다.
 - **조회:** 격자 안 무작위 위치 200,000곳에서 `TrySample` 시간을 잽니다. 그다음 무작위 위치의 1 m 영역 알림을 8개, 64개로 늘려 다시 잽니다. 겹친 알림은 합쳐지므로 실제 불확실 영역 수도 남깁니다. 호출 동안 늘어난 관리 힙(그사이 GC가 없을 때)을 할당량으로 남깁니다.
+- **GC:** 진행마다 `GC.CollectionCount(0)`의 차이와 관리 힙을 재서, 상황마다 모든 반복의 GC 횟수, 가장 긴 프레임의 GC 횟수, 반복 하나가 할당한 양(GC가 없던 진행의 힙 증가 합)의 중앙값을 남깁니다.
 - **메모리:** 장애물을 만든 뒤 `GC.GetTotalMemory(true)`를 재고, Goal 이동과 장애물 이동을 마친 뒤 다시 잰 차이입니다. 게시 필드, 예비 배열, 작업 공간을 포함합니다. 추가 Goal 하나는 `Shared` Goal을 더해 빌드하고 한 번 옮긴 뒤 늘어난 양, Agent 유형 하나는 기본 유형만으로 새로 `Init`해 빌드한 상태와, 유형 하나(Clearance 0.5, 나머지는 Manager와 같음)를 더해 새로 `Init`하고 그 유형이 준비된 상태의 차이입니다. 둘 다 새 빌드라 예비 배열이 없습니다.
 - **결과:** `Library/FlowFieldBenchmarks/scale.json`과 Console. 측정 시각, Unity 버전, CPU, Burst 안전 검사 여부, 조건 문구를 함께 남깁니다.
 
