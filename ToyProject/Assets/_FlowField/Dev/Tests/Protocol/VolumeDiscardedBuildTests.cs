@@ -13,7 +13,7 @@ namespace Common.FlowField.Tests
     [TestFixture, Category("Protocol")]
     internal sealed class VolumeDiscardedBuildTests : FlowFieldPlayTestBase
     {
-        // The Volume3D test scene's 20 x 12 x 20 m box at 2 m cells.
+        // The Volume3D sample's 20 x 12 x 20 m box at 2 m cells.
         private const float EditedCellSize = 2f;
         private const int EditedCellCount = 600;
 
