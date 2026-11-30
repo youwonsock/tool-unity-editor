@@ -83,7 +83,7 @@ namespace Common.FlowField
         public int DirectionIndex(int dx, int dy, int dz) => FlowFieldNeighborUtility.FindDirectionIndex(dx, dz);
 
         public bool IsUncertain(int index)
-            => _regions != null && _regions.IsCellUncertain(_field.Grid, _field.Grid.CellCenter(index));
+            => _regions != null && _regions.IsCellUncertain(in _field.Grid, index);
 
         public bool IsBlocked(int index) => _hasLatest ? _latest.IsBlocked(index) : _field.Agent.Blocked[index];
 

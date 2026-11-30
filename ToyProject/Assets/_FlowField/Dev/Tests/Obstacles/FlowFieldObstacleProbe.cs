@@ -339,7 +339,7 @@ namespace Common.FlowField.Tests
             for (int cell = 0; cell < grid.CellCount; cell++)
             {
                 Vector3 center = grid.CellCenter(cell);
-                bool isUncertain = safety.IsCellUncertain(grid, center);
+                bool isUncertain = safety.IsCellUncertain(in grid, cell);
                 bool inRegion = Overlaps(new Bounds(center, Vector3.one * grid.CellSize), region, planar);
                 if (isUncertain)
                     uncertain++;
