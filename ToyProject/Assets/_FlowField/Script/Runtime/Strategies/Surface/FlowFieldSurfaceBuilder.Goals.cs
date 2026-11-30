@@ -199,8 +199,8 @@ namespace Common.FlowField
         }
 
         // A world Goal: every walkable cell is in reach, and the search
-        // starts from the seeds. Only seeds with a cell build
-        // (FlowFieldGoalSet.HasSearch); without one the area has no field.
+        // starts from the seeds. Seeds with no cell say that no way reaches
+        // the area: every cell stops, as one Manager over the areas has there.
         private static void StartSeeded(
             FlowFieldSurfaceGoalBatch.Item item,
             FlowFieldGridSpace grid,
@@ -226,6 +226,18 @@ namespace Common.FlowField
                 scratch.PortalDirections,
                 scratch.PortalCosts,
                 scratch.PortalHeights);
+            if (solve.Seeds.Count == 0)
+            {
+                for (int index = 0; index < grid.CellCount; index++)
+                {
+                    workspace.Costs[index] = FlowFieldGoalLayer.Unreachable;
+                    bool open = workspace.InfluenceMask[index];
+                    workspace.NextCells[index] = open ? FlowFieldNextCell.Unreachable : FlowFieldNextCell.Blocked;
+                    workspace.GoalFlags[index] = open ? FlowFieldGoalFlags.Unreachable : FlowFieldGoalFlags.None;
+                }
+                item.Solved = true;
+                return;
+            }
             FlowFieldSurfaceGoalBatch.Item started = item;
             if (!scratch.Solve.StartBfs(solve, _ => started.Solved = true))
                 throw new InvalidOperationException("FlowField BFS session could not be started.");
@@ -312,7 +324,7 @@ namespace Common.FlowField
             {
                 FlowFieldSurfaceGoalBatch.Item item = batch.Items[i];
                 // A removed Goal, or a world Goal no way reaches any more.
-                if (!ReferenceEquals(goals.Find(item.Entry.Id), item.Entry) || !FlowFieldGoalSet.HasSearch(item.Entry))
+                if (!ReferenceEquals(goals.Find(item.Entry.Id), item.Entry) || FlowFieldGoalSet.IsCutOff(item.Entry, item.Seeds))
                     continue;
                 FlowFieldField field = new FlowFieldField(
                     batch.Base.Grid,

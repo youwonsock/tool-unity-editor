@@ -68,9 +68,15 @@ namespace Common.FlowField
             Epoch = epoch;
         }
 
-        /// <summary>Whether both start the same search.</summary>
+        /// <summary>
+        /// Whether both start the same search. Seeds with no cell and no Goal
+        /// cell all stop every cell, wherever the Goal is: its position only
+        /// breaks ties between steps.
+        /// </summary>
         internal bool SameSearch(FlowFieldGoalSeeds other)
         {
+            if (other != null && other.Count == 0 && Count == 0 && other.GoalCell < 0 && GoalCell < 0)
+                return true;
             if (other == null || other.Count != Count || other.GoalCell != GoalCell
                 || other.GoalX != GoalX || other.GoalY != GoalY || other.GoalZ != GoalZ)
                 return false;

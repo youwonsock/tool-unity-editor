@@ -126,8 +126,10 @@ namespace Common.FlowField
         }
 
         /// <summary>
-        /// Whether every joined area has a field of the world Goal for its Default agent type. An area
-        /// the Goal cannot reach yet, or at all, has none.
+        /// Whether every joined area has a field of the world Goal for its Default agent type: one that
+        /// leads to the Goal or, where the Goal's search spread without reaching the area, one that
+        /// stops everywhere, as one Manager over the areas has there. An area the search has not
+        /// reached yet has none.
         /// </summary>
         public bool IsGoalReady(FlowFieldGoalHandle goal)
         {

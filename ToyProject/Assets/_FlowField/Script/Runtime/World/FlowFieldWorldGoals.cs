@@ -20,7 +20,8 @@ namespace Common.FlowField
     /// only from fields built in the current one. An area no seed reaches yet
     /// keeps its field while the epoch spreads. Once the epoch has spread
     /// without reaching it, or when no chain of touching areas links it to
-    /// the area holding the Goal, its seeds have no cell and it has no field.
+    /// the area holding the Goal, its seeds have no cell and its field stops
+    /// everywhere, as one Manager over the areas has there.
     /// </para>
     /// </summary>
     internal sealed class FlowFieldWorldGoals
@@ -441,9 +442,10 @@ namespace Common.FlowField
         }
 
         // True when the area session's seeds changed, also when only their
-        // epoch did: the epoch is still spreading, and the areas behind this
-        // one take it at a later update. While the epoch may still reach the
-        // area, seeds with no cell leave its field as it is.
+        // epoch or its field's did: the epoch is still spreading, and the
+        // areas behind this one take it at a later update. While the epoch
+        // may still reach the area, seeds with no cell leave its field as it
+        // is.
         private bool UpdateSeeds(Goal goal, FlowFieldWorldArea area, int sessionIndex, FlowFieldSession session, bool mayReach)
         {
             if (!session.TryGetPublishedField(out FlowFieldField own))
@@ -470,7 +472,11 @@ namespace Common.FlowField
                 return false;
             }
             bool changed = entry?.Seeds == null || !seeds.SameSearch(entry.Seeds) || entry.Seeds.Epoch != seeds.Epoch;
+            int builtEpoch = entry?.BuiltSeeds?.Epoch ?? -1;
             session.SetGoalSeedsCommand(goal.Id, seeds);
+            // A field a batch built from older seeds of the same search takes
+            // the epoch only now: the areas behind take it at a later update.
+            changed |= entry?.BuiltSeeds != null && entry.BuiltSeeds.Epoch != builtEpoch;
             return changed;
         }
 

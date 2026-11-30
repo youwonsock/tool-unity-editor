@@ -29,8 +29,8 @@ namespace Common.FlowField
             internal FlowFieldGoalSeeds Seeds;
             internal FlowFieldGoalSeeds BuiltSeeds;
             // A world Goal builds only from seeds: until its world gives this
-            // area some, or when no way from the Goal reaches the area, the
-            // area has no field for it.
+            // area some, the area has no field for it. Seeds with no cell say
+            // that no way reaches the area, whose field then stops everywhere.
             internal bool World;
 
             internal Entry(int id, FlowFieldGoalKind kind, in FlowFieldGoalRequest request)
@@ -76,12 +76,16 @@ namespace Common.FlowField
             => HasSearch(entry)
                 && (entry.BuiltRequestRevision != entry.RequestRevision || entry.BuiltBaseStamp != PublishedStamp);
 
+        // A world Goal builds once its world gave the area seeds.
+        private static bool HasSearch(Entry entry) => !entry.World || entry.Seeds != null;
+
         /// <summary>
-        /// Whether the Goal has a search to build: a world Goal needs seeds
-        /// that start somewhere. Seeds with no cell say that no way reaches
-        /// the area, which then has no field.
+        /// Whether a world Goal's field built from these seeds would lead
+        /// along a way that is gone: the area's seeds have no cell now, but
+        /// these had one. Such a field never publishes.
         /// </summary>
-        internal static bool HasSearch(Entry entry) => !entry.World || entry.Seeds != null && entry.Seeds.Count > 0;
+        internal static bool IsCutOff(Entry entry, FlowFieldGoalSeeds builtFrom)
+            => entry.World && entry.Seeds != null && entry.Seeds.Count == 0 && builtFrom != null && builtFrom.Count > 0;
 
         internal bool HasBuildable => HasBuildableOf(FlowFieldGoalKind.Shared) || HasBuildableOf(FlowFieldGoalKind.Group);
 
@@ -204,9 +208,11 @@ namespace Common.FlowField
             }
             entry.Seeds = seeds;
             unchecked { entry.RequestRevision++; }
-            // No way reaches the area any more: its field goes now, and a
-            // batch that began before publishes nothing for it.
-            if (!HasSearch(entry))
+            // No way reaches the area any more: the field that led to the
+            // Goal goes now, and a batch that began before publishes nothing
+            // for it (IsCutOff). The area builds a field that stops
+            // everywhere, as one Manager over the areas has there.
+            if (IsCutOff(entry, entry.BuiltSeeds))
             {
                 entry.Field = null;
                 entry.BuiltSeeds = null;
