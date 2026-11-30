@@ -73,6 +73,10 @@ namespace Common.FlowField.Tests
             public string name;
             public int repeats;
             public double medianFrames, medianLatencyMs, medianMainThreadMs, medianWorstFrameMs, worstFrameMs;
+            // Collections over all repeats, those inside the slowest frame,
+            // and the managed heap the pumps of one repeat allocated.
+            public int collections, worstFrameCollections;
+            public double medianAllocatedMegabytes;
         }
 
         [Serializable]
@@ -108,8 +112,9 @@ namespace Common.FlowField.Tests
 
         private struct Run
         {
-            public int Frames;
+            public int Frames, Collections, WorstFrameCollections;
             public double LatencyMs, MainThreadMs, WorstFrameMs;
+            public long AllocatedBytes;
         }
 
         [MenuItem("Tools/FlowField/Benchmark/Measure Scale")]
@@ -167,7 +172,9 @@ namespace Common.FlowField.Tests
                         + "spare arrays included; per Goal = growth after adding one Shared Goal and moving it once; per agent "
                         + "type = growth from a fresh Init to a fresh Init with one more type; "
                         + $"median of {Repeats} repeats ({FirstBuildRepeats} for first builds, Release then "
-                        + $"Init), the worst frame also as the maximum over them; samples at {SampleCount} random positions.",
+                        + $"Init), the worst frame also as the maximum over them; GC = collections during the pumps "
+                        + "(GC.CollectionCount(0)); allocated = heap growth over the pumps that collected nothing; samples at "
+                        + $"{SampleCount} random positions.",
                 };
                 foreach (Case scale in Cases)
                 {
@@ -339,15 +346,27 @@ namespace Common.FlowField.Tests
             {
                 Assert.That(wall.Elapsed.TotalSeconds, Is.LessThan(TimeoutSeconds), "The field did not become current: " + manager.State);
                 frame.Restart();
+                // Every collection counts in generation 0.
+                int collections = GC.CollectionCount(0);
+                long heap = GC.GetTotalMemory(false);
                 pump.Restart();
                 FlowFieldBuildScheduler.PumpAll(FlowFieldBuildSettings.BudgetMilliseconds);
                 pump.Stop();
+                collections = GC.CollectionCount(0) - collections;
+                // Heap growth is what the pump allocated only when nothing was collected.
+                if (collections == 0)
+                    run.AllocatedBytes += Math.Max(0L, GC.GetTotalMemory(false) - heap);
                 double milliseconds = pump.Elapsed.TotalMilliseconds;
                 run.Frames++;
+                run.Collections += collections;
                 // A frame lasts 16.7 ms, or longer when the pump alone overruns it.
                 run.LatencyMs += Math.Max(FrameMilliseconds, milliseconds);
                 run.MainThreadMs += milliseconds;
-                run.WorstFrameMs = Math.Max(run.WorstFrameMs, milliseconds);
+                if (milliseconds > run.WorstFrameMs)
+                {
+                    run.WorstFrameMs = milliseconds;
+                    run.WorstFrameCollections = collections;
+                }
                 Assert.That(manager.IsFaulted, Is.False, manager.LastError);
                 if (manager.IsReady && !manager.IsRebuilding && (alsoDone == null || alsoDone()))
                     break;
@@ -487,6 +506,9 @@ namespace Common.FlowField.Tests
             medianMainThreadMs = Median(runs.Select(r => r.MainThreadMs)),
             medianWorstFrameMs = Median(runs.Select(r => r.WorstFrameMs)),
             worstFrameMs = runs.Max(r => r.WorstFrameMs),
+            collections = runs.Sum(r => r.Collections),
+            worstFrameCollections = runs.OrderByDescending(r => r.WorstFrameMs).First().WorstFrameCollections,
+            medianAllocatedMegabytes = Median(runs.Select(r => r.AllocatedBytes / (1024d * 1024d))),
         };
 
         private static double Median(IEnumerable<double> values)
@@ -502,7 +524,9 @@ namespace Common.FlowField.Tests
                 + $"({result.bytesPerCell:F0} B/cell), +{result.goalMegabytes:F1} MB per Goal, +{result.agentTypeMegabytes:F1} MB per agent type");
             foreach (Scenario scenario in result.scenarios)
                 text.Append($"; {scenario.name} {scenario.medianFrames:F0} frames ({scenario.medianLatencyMs:F0} ms), main "
-                    + $"{scenario.medianMainThreadMs:F1} ms, worst frame {scenario.worstFrameMs:F1} ms");
+                    + $"{scenario.medianMainThreadMs:F1} ms, worst frame {scenario.worstFrameMs:F1} ms "
+                    + $"({scenario.worstFrameCollections} GC; {scenario.collections} GC in all), "
+                    + $"{scenario.medianAllocatedMegabytes:F2} MB allocated");
             foreach (SampleCost cost in result.samples)
                 text.Append($"; TrySample with {cost.uncertainRegions} regions {cost.microsecondsPerCall:F2} us "
                     + $"({cost.heapGrowthBytes} B allocated)");
