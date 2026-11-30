@@ -75,7 +75,7 @@ namespace Common.FlowField
                         job.DeltaX[direction] = FlowFieldNeighborUtility.DeltaX[direction];
                         job.DeltaZ[direction] = FlowFieldNeighborUtility.DeltaZ[direction];
                     }
-                    job.Run();
+                    job.Schedule(grid.CellCount, FlowFieldSurfaceTopologyJob.CellsPerJob).Complete();
                 }
                 finally
                 {
