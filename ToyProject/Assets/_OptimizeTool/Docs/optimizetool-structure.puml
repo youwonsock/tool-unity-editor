@@ -1,6 +1,7 @@
 @startuml optimizetool-structure
 !pragma layout smetana
 skinparam shadowing false
+skinparam dpi 140
 skinparam defaultFontName "Apple SD Gothic Neo"
 skinparam defaultFontSize 15
 skinparam ArrowColor #496A88
@@ -12,155 +13,81 @@ skinparam packageStyle rectangle
 hide empty members
 hide circle
 set separator none
-title OptimizeTool 구조
+left to right direction
+title OptimizeTool 구조 — Runtime은 설정과 캡처, Editor는 계산과 저장
 
-package "MeshOptimization (Runtime)" {
-  class "MeshCombiner\nBackfaceCullMeshBaker" as MeshComponents {
-    설정·씬 출력 상태·원본 Mesh 기록
+package "Mesh 최적화" {
+  package "Runtime" as MeshRuntime {
+    class "MeshCombiner\nBackfaceCullMeshBaker" as MeshComponents {
+      설정과 씬 출력 기록만 보관
+    }
   }
-  class MeshBuildSettings {
-    빌드 옵션 검증, 각도·Occlusion 규칙
+  package "Editor" as MeshEditor {
+    class "Commands" as MeshCommands {
+      Inspector 버튼과 공개 API
+    }
+    class MeshBuildPipeline {
+      입력 검증 → Occlusion → Backface
+      → Material별 결합
+    }
+    class MeshAssetTransaction {
+      GUID 유지 저장 · 실패 시 복원
+      Edit Mode는 Undo 한 단계
+    }
+    class "MeshSceneOutput\nBakedMeshOutput" as MeshScene {
+      결과 Renderer · Mesh 교체
+    }
   }
 }
 
-package "MeshOptimization.Editor" {
-  class MeshCombinerCommands {
-    BuildMeshes · CombineAndSaveMeshes
-    RestoreSources (확장 메서드)
+package "Physics Recorder" {
+  package "Runtime" as PhysicsRuntime {
+    class PhysicsRecorder {
+      물리 스텝마다 로컬 자세 캡처
+    }
+    interface IPhysicsRecordingExporter {
+      Runtime → Editor 저장 경계
+    }
   }
-  class BackfaceCullMeshBakerCommands {
-    BakeBackfaces · RestoreOriginalMeshes
-    (확장 메서드)
-  }
-  class MeshCommandInputs {
-    입력 선택 규칙·대체 카메라
-  }
-  class MeshProcessing {
-    공개 메시 연산, 인자 검사 후 위임
-  }
-  class MeshBuildPipeline {
-    입력 검증·컬링·Material별 결합
-  }
-  class MeshRendererSettings {
-    Renderer 설정 검사·비교·적용
-  }
-  class MeshGeometry {
-    기하 연산, Backface 판정(카메라·방향)
-  }
-  class MeshOcclusion {
-    Collider Raycast 가림 판정
-  }
-  class MeshSceneOutput {
-    결과 오브젝트·원본 Renderer 기록
-  }
-  class BakedMeshOutput {
-    Mesh 교체·원본·소유 출력 기록
-  }
-  class MeshSceneEdit {
-    Edit Mode Undo · Play Mode 직접 복원
-  }
-  class MeshAssetTransaction {
-    GUID 유지 저장·복원
-  }
-  class PlayModeMeshGuard {
-    Play Mode의 Edit Mode 결과 보호
+  package "Editor" as PhysicsEditor {
+    class PhysicsRecordingEditorExporter {
+      [InitializeOnLoad]로 등록
+    }
+    class PhysicsRecordingAssetWriter {
+      clip · Prefab · Reference를
+      한 트랜잭션으로 저장
+    }
+    class PhysicsClipBuilder {
+      재생 보간으로 오차를 재는
+      허용치 보장 키 축약
+    }
+    class PhysicsPlaybackStripper {
+      물리·스크립트 제거한 재생 Prefab
+    }
   }
 }
 
-package "PhysicsRecording (Runtime)" {
-  class PhysicsRecorder {
-    Start · Stop · Cancel · Result
-    표본 간격 · 새 Rigidbody track
-  }
-  class PhysicsTake {
-    track별 관찰값, 켜고 끈 스텝
-  }
-  interface IPhysicsRecordingExporter {
-    검증·리로드 잠금·저장
-  }
-  class PhysicsRecordingReference {
-    축약 전 관찰값 (선택 저장)
-  }
-  class "PhysicsClipFormat\nPhysicsRecordingMetrics" as PhysicsOutputInfo {
-    LegacyPrefab · Generic, Result.Metrics
-  }
-  class PhysicsPlaybackPolicy {
-    재생 오브젝트 규칙·검증
-  }
-}
-
-package "PhysicsRecording.Editor" {
-  class PhysicsRecordingEditorExporter {
-    [InitializeOnLoad] 등록
-  }
-  class PhysicsRecordingAssetWriter {
-    clip·(Legacy) prefab·reference 트랜잭션
-  }
-  class PhysicsClipBuilder {
-    키 축약·Legacy/Generic 클립·Metrics
-  }
-  class PhysicsPlaybackStripper {
-    복제본의 물리·스크립트 제거
-  }
-}
-
-package "OptimizeTool.Editor (공용)" {
+package "Shared (Editor)" {
   class AssetFileTransaction {
-    경로 규칙·폴더·덮어쓰기·복원
+    경로 규칙 · 파일과 .meta 복원
   }
 }
 
-package "Benchmark · Benchmark.Editor (Dev)" {
-  class "OptimizeToolPerformanceBenchmark\nOptimizeToolScaleWorkload" as Benchmark {
-    Player·Editor 계측, 규모 씬
-  }
-  class "OptimizeToolScaleBuilder\nOptimizeToolBenchmarkEditor" as BenchmarkEditor {
-    규모 씬 생성, 벤치마크 빌드
-  }
-}
+MeshCommands ..> MeshComponents : 설정 읽기
+MeshCommands --> MeshBuildPipeline
+MeshCommands --> MeshAssetTransaction
+MeshAssetTransaction --> MeshScene : 저장 후 콜백
+MeshAssetTransaction --> AssetFileTransaction : 경로·폴더
 
-MeshCombinerCommands ..> MeshComponents : 설정 읽기
-BackfaceCullMeshBakerCommands ..> MeshComponents : 설정 읽기
-MeshComponents ..> MeshBuildSettings : CreateSettings
-MeshCombinerCommands --> MeshBuildPipeline
-MeshCombinerCommands ..> MeshCommandInputs
-BackfaceCullMeshBakerCommands ..> MeshCommandInputs
-BackfaceCullMeshBakerCommands --> MeshGeometry : Backface 계산
-MeshProcessing --> MeshGeometry
-MeshProcessing --> MeshOcclusion
-MeshBuildPipeline ..> MeshBuildSettings
-MeshBuildPipeline --> MeshGeometry
-MeshBuildPipeline --> MeshOcclusion
-MeshBuildPipeline --> MeshRendererSettings : 입력 검사
-MeshSceneOutput --> MeshRendererSettings : ApplyTo
-MeshCombinerCommands --> MeshSceneOutput
-MeshSceneOutput --> MeshSceneEdit
-BackfaceCullMeshBakerCommands --> BakedMeshOutput
-BakedMeshOutput --> MeshSceneEdit
-MeshCombinerCommands --> MeshAssetTransaction
-BackfaceCullMeshBakerCommands --> MeshAssetTransaction
-MeshAssetTransaction --> PlayModeMeshGuard : Play Mode 경로 검사
-MeshAssetTransaction --> AssetFileTransaction
-
-PhysicsRecorder --> PhysicsTake : 스텝 캡처
-PhysicsRecorder --> IPhysicsRecordingExporter
-PhysicsRecorder ..> PhysicsOutputInfo
+PhysicsRecorder --> IPhysicsRecordingExporter : 저장 요청
 PhysicsRecordingEditorExporter ..|> IPhysicsRecordingExporter
-PhysicsRecordingEditorExporter --> PhysicsRecordingAssetWriter
+PhysicsRecordingEditorExporter --> PhysicsRecordingAssetWriter : Export
 PhysicsRecordingAssetWriter --> PhysicsClipBuilder
 PhysicsRecordingAssetWriter --> PhysicsPlaybackStripper
-PhysicsRecordingAssetWriter --> PhysicsPlaybackPolicy : Validate
-PhysicsPlaybackStripper ..> PhysicsPlaybackPolicy : IsStripped
-PhysicsRecordingAssetWriter ..> PhysicsRecordingReference : 선택 저장
-PhysicsRecordingAssetWriter --> AssetFileTransaction
+PhysicsRecordingAssetWriter --> AssetFileTransaction : 파일 복원
 
-BenchmarkEditor --> MeshBuildPipeline
-BenchmarkEditor --> MeshAssetTransaction
-BenchmarkEditor ..> Benchmark : 씬 구성·빌드
-
-note bottom of AssetFileTransaction
-Mesh 최적화와 Physics Recorder는 서로 참조하지 않습니다.
-옮길 때는 Script/Shared와 필요한 시스템 폴더만 복사합니다.
-Dev 벤치마크는 OPTIMIZETOOL_BENCHMARK를 정의한 Player에만 들어갑니다.
+note right of AssetFileTransaction
+  두 시스템은 서로 참조하지 않고 이 규칙만 함께 씁니다.
+  Runtime 어셈블리에는 UnityEditor 코드가 없습니다.
 end note
 @enduml
