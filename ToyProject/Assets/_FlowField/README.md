@@ -2,8 +2,8 @@
 
 같은 목적지로 가는 이동 주체가 많을 때, 주체마다 경로를 찾는 대신 격자 전체에 "이 칸에서는 어느 쪽으로 가라"를 한 번 계산해 두는 방향장(flow field) 시스템입니다. 이동 주체는 자기 위치로 방향과 속도 배율을 조회만 합니다.
 
-- **두 공간:** 바닥을 걷는 주체용 `Surface2D`(지면 Raycast, 8방향, 경사·단차)와 나는 주체용 `Volume3D`(정육면체 셀, 26방향)를 같은 API로 다룹니다.
-- **변하는 씬:** Goal, 움직이는 장애물, 속도·방향 Modifier가 바뀌면 바뀐 영역만 다시 조회하고, 계산은 프레임 예산과 워커 스레드로 나눠 진행합니다.
+- **두 공간:** 바닥을 걷는 주체용 `Surface2D`(지면 Raycast, 8방향, 경사·단차)와 나는 주체용 `Volume3D`(정육면체 칸, 26방향)를 같은 API로 다룹니다.
+- **변하는 씬:** Goal, 움직이는 장애물, 속도·방향 Modifier가 바뀌면 바뀐 영역만 Physics로 다시 확인하고, 계산은 프레임 예산과 워커 스레드로 나눠 진행합니다.
 - **미리 굽기:** Editor에서 필드 전체(`StaticBaked`)나 바닥과 장애물만(`BakedBase`) Asset으로 저장해 런타임 계산을 줄입니다.
 
 | 항목 | 내용 |
@@ -11,31 +11,26 @@
 | 개발 | 유원석 (You Won Sock) · [GitHub](https://github.com/youwonsock) · qazwsx233434@gmail.com |
 | 환경 | Unity 2023.2.20f1, C#, Burst Job (샘플 표시는 URP 16.0.6, UGUI) |
 | 예제 | `Samples/Scenes/FlowFieldSample.unity` (Surface2D, 물리 에이전트 1,000개), `FlowFieldVolume3DSample.unity` (Volume3D) |
-| 규모 | Surface2D 최대 10만 칸, Volume3D 최대 100만 칸 |
-| 테스트 | Editor 회귀 테스트 279개, 약 24분 (`Dev/Tests`), 규모 측정 약 2분 |
+| 규모 | Surface2D 최대 10만 칸, Volume3D 최대 100만 칸(설정 검사가 넘는 격자를 거부). 더 넓은 공간은 [World 영역](Docs/TechnicalNotes.md#world-영역)으로 잇습니다 |
+| 테스트 | Editor 회귀 테스트 279개 (`Dev/Tests`)와 규모 측정 |
 | 문서 | 설정·API·실패 규칙과 구현 세부는 [TechnicalNotes.md](Docs/TechnicalNotes.md) |
 | 라이선스 | [MIT](../../../LICENSE) |
 
 <p align="center">
   <img src="Docs/Images/demo-surface2d.gif" alt="Surface2D: 물리 에이전트 1,000개가 동쪽 경사로로 돌아가다가, 서쪽 경사로의 게이트를 열자 다시 빌드된 필드를 따라 서쪽으로 방향을 바꾸는 모습" width="100%">
 </p>
-<p align="center">
-  <img src="Docs/Images/feature-volume3d-editor-full-volume.png" alt="Volume3D: Bounds 안 모든 칸의 방향이 장애물을 입체적으로 돌아 Goal로 모이는 Scene View 표시" width="39%">
-  <img src="Docs/Images/demo-volume3d.gif" alt="Volume3D: 비행 에이전트 64개가 막대를 넘어 위쪽 Goal로 올라가는 모습" width="51%">
-</p>
-
-위: Surface2D 에이전트 1,000개. 동쪽 경사로로 돌아가던 군중이, 서쪽 경사로의 게이트를 열자 다시 빌드된 필드를 따라 서쪽으로 방향을 바꿉니다(2배속, 게임 시간 고정 캡처). 아래: Volume3D의 Scene View 방향장과, 막대를 넘어 Goal로 올라가는 비행 에이전트 64개.
+Surface2D 에이전트 1,000개가 미로를 지나 위층 Goal로 갑니다. 서쪽 경사로의 게이트가 막혀 동쪽으로 돌아가던 군중이, 게이트를 열자 다시 빌드된 필드를 따라 서쪽 경사로로 방향을 바꿉니다(2배속, 게임 시간을 고정해 캡처). Volume3D는 아래 [화면](#화면)에 있습니다.
 
 ## 결과 요약
 
 | | 결과 | 조건 |
 | --- | --- | --- |
-| 조회 | `TrySample` 한 번 **약 1~2 µs**, 호출당 할당 없음. 격자 크기와 반영 대기 중인 장애물 변화의 수에 상관없고, 에이전트 1,000개면 FixedUpdate당 1~2 ms | 두 공간 모드 |
+| `TrySample` | 한 번 **약 1~2 µs**, 호출당 할당 없음. 격자 크기에는 거의 상관없고, 반영 대기 중인 장애물 변화가 있으면 약 0.5 µs 늘지만 그 수(8~64개)에는 상관없음. 에이전트 1,000개면 FixedUpdate당 약 1~2 ms(호출 시간 × 1,000으로 계산) | 두 공간 모드, Editor(Mono) |
 | Volume3D 갱신 | 100만 칸에서 Goal·장애물 이동이 **3~4프레임(50~67 ms)** 뒤 반영, 메인 스레드는 합계 0.4 ms 이하 | 60 fps, 프레임 예산 2 ms |
-| Surface2D 갱신 | 10만 칸에서 Goal·장애물 이동이 **5프레임(83 ms)** 뒤 반영, 가장 긴 프레임 2.1 ms | 60 fps, 프레임 예산 2 ms |
-| 성능 개선 | 측정으로 찾은 병목을 고쳐 Surface2D 10만 칸의 가장 긴 프레임 **93 ms → 23~27 ms**, 불확실 영역 64개일 때 조회 **37~73 µs → 2 µs 미만**, Volume3D 100만 칸 메모리 **112 MB → 81 MB**. 결과는 비트 단위로 같음 | 같은 측정, 아래 [개선 전후](#개선-전후) |
-| 메모리 | Surface2D 칸당 약 190 B(10만 칸 18 MB), Volume3D 칸당 85 B(100만 칸 81 MB). 추가 Goal 하나는 칸당 55~175 B, Agent 유형 하나는 47~149 B 더 | 다음 빌드용 예비 배열 포함 |
-| 검증 | 회귀 테스트 279개 통과. 필드 해시, Bake 결과, Burst와 관리 코드의 비트 단위 일치 포함. 측정한 갱신 프레임에서 GC 0번 | Editor |
+| Surface2D 갱신 | 10만 칸에서 Goal·장애물 이동이 **5프레임(83 ms)** 뒤 반영(다른 실행에서는 9프레임까지), 가장 긴 프레임 2.1 ms. 단, 첫 빌드와 바닥 형상 변경은 **한 프레임 23~27 ms**로 예산을 넘음([한계](#한계)) | 60 fps, 프레임 예산 2 ms |
+| 성능 개선 | 측정으로 찾은 병목을 고쳐 Surface2D 10만 칸의 가장 긴 프레임 **93 ms → 23~27 ms**, 불확실 영역 64개일 때 조회 **37~73 µs → 2 µs 미만**, Modifier가 없을 때 Volume3D 100만 칸 메모리 **112 MB → 81 MB**. 결과는 비트 단위로 같음 | 같은 측정, 아래 [개선 전후](#개선-전후) |
+| 메모리 | Surface2D 칸당 약 190 B(10만 칸 18 MB), Volume3D 칸당 85 B(100만 칸 81 MB, Modifier가 있으면 칸당 32 B 더). 추가 Goal 하나는 칸당 55~175 B, Agent 유형 하나는 47~149 B 더 | 다음 빌드용 예비 배열 포함 |
+| 검증 | 회귀 테스트 279개 통과. 필드 해시, Bake 결과, Burst가 컴파일하기 전 관리 코드로 돈 Job도 같은 비트를 내는지 포함. 측정한 갱신 프레임에서 GC 0번 | Editor |
 
 수치는 Apple M4 Pro, Unity Editor에서 2026-11-30에 쟀습니다. 조건과 전체 표는 아래 [성능](#성능)에 있습니다.
 
@@ -46,11 +41,11 @@
 **접근:** Goal에서 거꾸로 넓혀 가는 탐색(BFS) 한 번으로 모든 칸의 다음 칸을 정해 두면, 주체가 몇 개든 조회는 칸 하나를 읽는 일입니다. `FlowFieldManager` 하나가 다음 순서로 필드를 만들고 게시합니다.
 
 1. **입력:** Goal, 장애물, Modifier의 변화는 API 호출과 컴포넌트 통지로 받습니다. 통지가 바뀐 곳을 알려 주므로 씬을 폴링하지 않습니다(선택 기능인 미등록 장애물 sweep만 주기적으로 조회합니다).
-2. **칸 만들기:** Surface2D는 `RaycastCommand` 묶음으로 바닥 높이와 법선을 얻어 경사·단차로 걸을 수 있는 칸과 이웃 연결을 정하고, Collider가 닿는 칸을 막습니다. Volume3D는 셀 상자를 `OverlapBox`로 조회합니다. 장애물이 움직이면 그 영역만 다시 조회합니다.
+2. **칸 만들기:** Surface2D는 `RaycastCommand` 묶음으로 바닥 높이와 법선을 얻어 경사·단차로 걸을 수 있는 칸과 이웃 연결을 정하고, Collider가 닿는 칸을 막습니다. Volume3D는 칸 상자마다 `OverlapBox`로 막힘을 확인합니다. 장애물이 움직이면 그 영역만 다시 확인합니다.
 3. **풀이:** Goal에서 BFS를 Burst Job으로 워커 스레드에서 돌려 칸마다 다음 칸과 방향을 정합니다.
 4. **합성:** Goal 영향 밖의 칸에는 Default Direction을 쓰고, 그 위에 Modifier(속도 배율, 방향 노이즈)를 Priority 순서로 덮습니다.
 5. **게시:** 완성된 필드만 바꿔 끼웁니다. 다음 빌드가 도는 동안에도 조회는 이전 필드로 답하고, 내용이 실제로 바뀌었을 때만 `Revision`과 `FieldChanged`가 움직입니다.
-6. **조회:** `TrySample(position)`은 게시된 값을 읽은 뒤 안전 규칙을 덮습니다. 알렸지만 아직 반영되지 않은 영역(불확실 영역)에서는 멈추고, 새로 막힌 칸 안에서는 밖으로 내보내며, 낙차나 격자 밖으로 이끄는 방향은 멈춥니다.
+6. **샘플:** `TrySample(position)`은 게시된 값을 읽은 뒤 안전 규칙으로 고칩니다. 알렸지만 아직 반영되지 않은 영역(불확실 영역)에서는 멈추고, 새로 막힌 칸 안에서는 밖으로 내보내며, 낙차나 격자 밖으로 이끄는 방향은 멈춥니다.
 
 같은 파이프라인 위에 세 가지를 더 얹었습니다.
 
@@ -58,12 +53,12 @@
 - **Agent 유형:** 크기와 등반 능력이 다른 주체마다 다른 필드를 만듭니다.
 - **World 영역:** Additive 장면에 걸친 여러 Manager를 하나의 탐색으로 잇습니다.
 
-**한계:**
+### 한계
 
 - 경로는 칸 해상도의 8·26방향입니다. 경로 다듬기, 높이 보정, 주체 사이의 회피, 충돌은 이동 시스템의 몫입니다.
-- Surface2D의 바닥·장애물·Goal 범위 단계는 Physics 결과를 한 스냅샷으로 얻으려고 한 프레임에 돌므로, 큰 격자에서는 그 프레임이 예산을 넘습니다(10만 칸에서 첫 빌드와 바닥 형상 변경 때 약 23~27 ms, Goal·장애물 이동 때 약 2 ms). 이 프레임은 워커 스레드의 일을 기다리므로, 워커가 느린 순간에는 더 길어집니다.
-- 불확실 영역의 칸 표시는 영역이 줄어든 뒤(새 필드 게시) 첫 조회가 다시 찍으므로, 넓은 영역이 남아 있으면 그 조회 한 번이 영역이 덮는 칸 수만큼 비용을 냅니다.
-- 장애물 변화는 그 영역만 다시 조회하지만, Goal이나 장애물이 바뀐 빌드의 풀이(BFS)는 격자 전체를 다시 돕니다.
+- Surface2D의 바닥·장애물·Goal 범위 단계는 Physics 결과를 한 스냅샷으로 얻으려고 한 프레임에 돌므로, 큰 격자에서는 그 프레임이 예산을 넘습니다(10만 칸에서 첫 빌드와 바닥 형상 변경 때 약 23~27 ms, Goal·장애물 이동 때 약 2 ms). 이 프레임은 워커 스레드에서 도는 Job의 끝을 기다리므로, 워커 스레드가 느린 순간에는 50~65 ms까지 길어졌습니다.
+- `TrySample`은 불확실 영역을 칸마다 표시한 배열로 확인합니다. 새 필드가 게시되어 영역이 줄면, 그 뒤 첫 `TrySample`이 남은 영역의 칸을 다시 표시합니다. 넓은 영역이 남아 있으면 그 호출 한 번이 그 칸 수만큼 걸립니다.
+- 장애물 변화는 그 영역만 Physics로 다시 확인하지만, Goal이나 장애물이 바뀐 빌드의 풀이(BFS)는 격자 전체를 다시 돕니다.
 - 추가 Goal과 Agent 유형마다 필드 한 벌을 더 가지므로 메모리가 그 수에 비례합니다(Surface2D 10만 칸에서 Goal 하나 16 MB, 유형 하나 14 MB).
 - World 영역은 Goal이 계속 움직이면 먼 영역이 옛 필드에 머물 수 있고, Goal을 옮긴 직후 잠시 새 위치와 이웃의 옛 필드가 섞입니다. 세부는 TechnicalNotes의 [World 영역](Docs/TechnicalNotes.md#world-영역)에 있습니다.
 
@@ -84,14 +79,19 @@
 
 `Dev/Tests`의 `FlowFieldScaleBenchmark`로 2026-11-30에 지금 코드를 쟀습니다. Apple M4 Pro, Unity 2023.2.20f1 Editor Play Mode(Mono + Burst)입니다.
 
+<details>
+<summary>측정 조건</summary>
+
 - **씬:** 빈 씬에 상자 장애물을 seed로 흩뿌렸습니다. 모두 `RuntimeDynamic`, 1 m 칸입니다.
 - **프레임:** 런타임 드라이버를 끄고 테스트가 Scheduler를 60 fps 한 프레임마다 한 번(예산 2 ms) 진행합니다. 프레임의 나머지 시간은 워커 스레드에 남깁니다.
 - **Burst:** Job은 측정 전에 동기로 컴파일하고, 안전 검사는 켜진 Editor 기본 설정입니다.
 - **반영까지:** 입력부터 필드가 그 입력을 반영할 때까지입니다. 한 프레임은 16.7 ms이고, 진행 시간이 더 길면 그만큼입니다.
 - **집계:** 5회 반복의 중앙값입니다(첫 빌드는 3회). 가장 긴 프레임은 반복마다 가장 긴 프레임 하나를 골라 그 중앙값을 적었습니다.
 - **GC:** 진행마다 `GC.CollectionCount(0)`과 관리 힙을 잽니다. 표의 Goal·장애물 이동과 바닥 형상 변경은 모든 프레임에서 GC가 0번이었습니다. GC는 Volume3D 100만 칸 첫 빌드(45 MB를 할당)에서만 한 번 돌았고, 가장 긴 프레임 밖이었습니다.
-- **반복 실행:** 같은 코드로 두 번 돌려, 두 값이 다른 칸은 범위로 적었습니다. Surface2D 10만 칸의 Goal·장애물 이동은 예산에 맞춰 나눠 하는 합성이 몇 프레임 걸리느냐에 따라 달라, 같은 런타임 코드의 다른 실행에서는 Goal 이동이 9프레임까지 걸렸습니다.
+- **반복 실행:** 같은 코드로 두 번 돌려, 두 값이 다른 칸은 범위로 적었습니다. Surface2D 10만 칸의 Goal·장애물 이동은 합성을 프레임 예산에 맞춰 여러 프레임에 나눠 하므로 그 프레임 수가 실행마다 달라, 같은 런타임 코드의 다른 실행에서는 Goal 이동이 9프레임까지 걸렸습니다.
 - **Player:** Player와 IL2CPP에서는 재지 않았습니다.
+
+</details>
 
 ### 빌드와 갱신
 
@@ -113,11 +113,11 @@
 | | 등록 장애물 이동 | 4프레임 (67 ms) | 0.4 ms | 0.4 ms |
 
 - **Volume3D:** 빌드 단계를 예산에 맞춰 나눕니다. 예산을 넘는 프레임은 한 번에 나눌 수 없는 일(전체 크기 배열 하나의 할당과 복사, 게시 전 내용 비교) 때문입니다. Goal과 장애물 이동은 장애물 결과를 재사용하거나 바뀐 영역만 다시 조회하므로 몇 프레임 안에 반영되고, 격자 전체의 BFS는 워커 스레드에서 돕니다.
-- **Volume3D 첫 빌드:** 모든 칸을 Physics로 조회하는 일을 메인 스레드에서 2 ms씩 나눠 하므로 100만 칸에서 수 초가 걸립니다. 이 단계의 시간은 실행마다 크게 달라, 같은 런타임 코드로 따로 잰 네 번은 4.6~8.7초였습니다. 큰 공간은 `BakedBase`나 `StaticBaked`로 구워 이 조회를 건너뜁니다.
+- **Volume3D 첫 빌드:** 모든 칸을 Physics로 확인하는 일을 메인 스레드에서 2 ms씩 나눠 하므로 100만 칸에서 수 초가 걸립니다. 이 단계의 시간은 실행마다 크게 달라, 같은 런타임 코드로 따로 잰 네 번은 4.6~8.7초였습니다. 큰 공간은 `BakedBase`나 `StaticBaked`로 구워 이 확인을 건너뜁니다.
 - **Surface2D:** 바닥, 장애물, Goal 범위 단계를 Physics 한 스냅샷으로 맞추려고 한 프레임에 돌립니다. 10만 칸에서는 첫 빌드와 바닥 형상 변경 때 약 23~27 ms 프레임이 한 번 생기고, Goal·장애물 이동 때 가장 긴 프레임은 약 2 ms입니다. 바닥 형상 변경은 `NotifyCellsDirty`로 알릴 때만 일어납니다.
-- **바닥 형상 변경의 긴 프레임:** 바닥 형상 변경을 80번 더 돌려 보니 세 번은 그 프레임이 49~65 ms였습니다. 단계마다 시간을 재 보니 그때는 워커 스레드에서 도는 단계(ray 만들기, Raycast, hit 읽기, 지면 검사, Topology)가 함께 2~4배 느려졌고, 메인 스레드만 쓰는 장애물 조회(약 4 ms)는 그대로였으며, GC는 없었습니다. FlowField의 특정 경로가 아니라 그 순간 워커 스레드가 덜 돈 것입니다. 측정한 Editor는 포커스가 없는 상태였습니다.
+- **바닥 형상 변경의 긴 프레임:** 바닥 형상 변경을 80번 더 돌려 보니 세 번은 그 프레임이 49~65 ms였습니다. 단계마다 시간을 재 보니 그때는 워커 스레드에서 도는 단계(ray 만들기, Raycast, hit 읽기, 지면 검사, Topology)가 모두 함께 2~4배 느려졌고, 메인 스레드에서만 도는 장애물 확인(약 4 ms)은 그대로였으며, GC는 없었습니다. 특정 단계의 코드가 아니라 그 순간 워커 스레드의 처리량이 떨어진 것으로 보이며, 이 프레임이 워커 스레드의 Job을 기다리는 구조라서 그만큼 길어집니다.
 
-### 조회 비용
+### `TrySample` 비용
 
 무작위 위치 200,000곳에서 `TrySample`의 호출당 시간(µs)입니다. 두 번 돌린 범위입니다.
 
@@ -127,7 +127,7 @@
 | 8 | 1.81~1.84 | 1.62~1.81 |
 | 64 | 1.81~1.82 | 1.69~1.82 |
 
-- 조회 비용은 격자 크기와 불확실 영역 수에 상관없습니다. 영역이 있으면 칸마다 한 번 표시를 읽기 때문입니다.
+- 비용은 격자 크기에 거의 상관없습니다(Surface2D 2.5만 칸 1.40~1.45 µs, 10만 칸 1.48~1.54 µs). 불확실 영역이 있으면 그 칸의 표시를 한 번 더 읽으므로 약 0.5 µs 늘지만, 영역 수에는 상관없습니다.
 - 호출 20만 번 동안 GC는 한 번도 돌지 않았습니다. 관리 힙은 처음 영역이 생긴 측정에서만 칸당 4 B(10만 칸 0.4 MB, 100만 칸 4 MB)만큼 한 번 늘었고, 이는 칸 표시 배열의 할당입니다. 호출당 할당은 없습니다.
 - 장애물 변화를 알리면 그 영역은 새 필드가 게시될 때까지 불확실 영역입니다. 그동안 그 영역에서는 멈춥니다.
 - 샘플 씬(물리 에이전트 1,000개, 렌더링 포함)은 Editor Play Mode에서 약 220 fps로 돕니다(2026-11-30, 측정 테스트와 따로 잼).
@@ -159,16 +159,21 @@
 | Surface2D 10만 칸, 등록 장애물 이동의 가장 긴 프레임 | 5.6~8.2 ms | 2.1 ms |
 | `TrySample`, 불확실 영역 0개 (두 모드) | 1.8~2.0 µs | 1.1~1.5 µs |
 | `TrySample`, 불확실 영역 64개 (두 모드) | 37~73 µs | 1.7~1.8 µs |
-| Volume3D 100만 칸, 메모리 | 112 MB (칸당 117 B) | 81 MB (칸당 85 B) |
+| Volume3D 100만 칸, 메모리 (Modifier 없음) | 112 MB (칸당 117 B) | 81 MB (칸당 85 B) |
 | Volume3D 100만 칸, Goal 이동의 메인 스레드 합계 | 0.8 ms | 0.1 ms 미만 |
 
+<details>
+<summary>무엇을 바꿨나</summary>
+
 1. **찾기:** 단계마다 시간을 재 보니 10만 칸 바닥 scan의 약 90 ms 가운데 실제 Raycast는 8~10 ms였고, 나머지는 ray를 만들고 hit을 읽는 관리 코드 루프와 scan 결과 검사였습니다. Goal 이동에서는 메인 스레드에서 한 줄로 도는 Topology Job이 3~5 ms였습니다.
-2. **바닥 scan:** ray 만들기, hit 읽기, 결과 검사를 칸마다 나눠 워커 스레드에서 돌립니다. 이 Job은 일부러 Burst로 컴파일하지 않았습니다. 메인 스레드에서 돌던 같은 관리 코드가 돌아야 높이와 법선의 비트가 그대로이고, 커밋된 Bake Asset과 필드 해시가 바뀌지 않기 때문입니다.
+2. **바닥 scan:** ray 만들기, hit 읽기, 결과 검사를 칸마다 나눠 워커 스레드에서 돌립니다. 이 Job은 일부러 Burst로 컴파일하지 않았습니다. Surface2D의 다른 Job은 float 연산을 단계마다 반올림하는 규칙으로 Burst와 관리 코드가 같은 비트를 내게 맞췄지만, 바닥 scan의 높이·법선 계산은 그 규칙 없이 메인 스레드에서 돌던 관리 코드입니다. 그 코드를 그대로 워커 스레드에서 돌려야 비트가 그대로이고, 커밋된 Bake Asset과 필드 해시가 바뀌지 않습니다.
 3. **Topology:** 칸마다 독립인 정수 계산이라 병렬 Job으로 바꿨습니다.
-4. **불확실 영역:** 조회마다 모든 영역과 겹침을 확인하던 것을 칸마다 표시를 읽도록 바꿨습니다. 표시는 영역이 바뀔 때 다시 찍습니다. seed를 고정한 영역 변화로 모든 칸의 답이 예전 규칙과 같은지 확인하는 테스트를 더했고, 검토에서 찾은 경우(합친 영역의 모서리가 float 반올림으로 한 ulp 안쪽으로 들어오는 경우)도 테스트로 고정했습니다.
+4. **불확실 영역:** `TrySample`마다 모든 영역과 겹침을 확인하던 것을 칸마다 표시한 배열을 읽도록 바꿨습니다. 표시는 영역이 바뀔 때 다시 찍습니다. 영역이 없을 때는 칸 중심 계산도 하지 않게 되어, 영역 0개의 비용도 줄었습니다. seed를 고정한 영역 변화로 모든 칸의 답이 예전 규칙과 같은지 확인하는 테스트를 더했고, 검토에서 찾은 경우(합친 영역의 모서리가 float 반올림으로 한 ulp 안쪽으로 들어오는 경우)도 테스트로 고정했습니다.
 5. **추가 Goal:** Surface2D 추가 Goal이 게시마다 배열을 모두 새로 할당하던 것을, 직전에 대체된 층의 배열에 복사하도록 바꿨습니다(Volume3D와 같은 방식).
 6. **Volume3D 최종 필드:** Modifier가 없으면 최종 방향·속도 배열이 기본 배열을 그대로 쓰게 했습니다. 100만 칸에서 Goal 이동마다 하던 16 MB 복사와, 그만큼의 최종 배열과 예비 배열이 없어졌습니다. 한 배열이 기본과 최종으로 두 번 쓰이지 않도록 예비 배열 규칙을 고쳤고, Modifier 등록·변경·해제와 Goal 이동, 영역 알림, 다시 빌드를 seed로 섞은 storm 뒤의 필드가 새로 만든 필드와 같은지 확인하는 테스트를 더했습니다.
-7. **바닥 형상 변경:** 격자 전체의 장애물을 다시 조회할 때 조회 높이를 칸마다 다시 훑지 않고, 바닥을 검사할 때 같은 칸들로 구해 둔 높이 범위를 씁니다.
+7. **바닥 형상 변경:** 격자 전체의 장애물을 다시 확인할 때 확인 높이를 칸마다 다시 훑지 않고, 바닥을 검사할 때 같은 칸들로 구해 둔 높이 범위를 씁니다.
+
+</details>
 
 ## 시작하기
 
@@ -245,10 +250,6 @@ Manager 설정 항목, Bake 절차, API마다의 세부 동작, 상태마다 각
 
 `StaticBaked`는 Physics와 BFS 없이 필드 전체를 로드하고, Default Direction과 Modifier만 로드한 뒤 합성합니다. `BakedBase`는 바닥과 장애물 막힘만 가져와 Goal과 장애물 변화는 런타임에 계산합니다.
 
-<p align="center">
-  <img src="Docs/Images/feature-staticbaked-surface.png" alt="Surface2D StaticBaked 로드 결과" width="48%">
-  <img src="Docs/Images/feature-staticbaked-volume.png" alt="Volume3D StaticBaked 로드 결과" width="48%">
-</p>
 
 ## 화면
 
@@ -266,16 +267,16 @@ Manager 설정 항목, Bake 절차, API마다의 세부 동작, 상태마다 각
   <img src="Docs/Images/feature-volume3d-editor-slice.png" alt="Volume3D 가운데 Y 단면 Scene View 방향장" width="44%">
 </p>
 
-**Volume3D:** 왼쪽은 비행 에이전트 64개의 기본 실행, 오른쪽은 Gate와 Goal 높이를 바꾼 뒤입니다. 코너가 막힌 대각선 이동은 막습니다.
+**Volume3D:** 왼쪽은 Bounds 안 모든 칸의 방향이 장애물을 입체적으로 돌아 Goal로 모이는 Scene View 표시, 오른쪽은 그 필드를 따라 막대를 넘어 위쪽 Goal로 올라가는 비행 에이전트 64개입니다. 코너가 막힌 대각선 이동은 막습니다.
 
 <p align="center">
-  <img src="Docs/Images/feature-volume3d-runtime-baseline.png" alt="Volume3D 기본 64 Agent 실행 화면" width="48%">
-  <img src="Docs/Images/feature-volume3d-runtime-gate.png" alt="Volume3D Gate·Goal 높이 변경 후 화면" width="48%">
+  <img src="Docs/Images/feature-volume3d-editor-full-volume.png" alt="Volume3D: Bounds 안 모든 칸의 방향이 장애물을 입체적으로 돌아 Goal로 모이는 Scene View 표시" width="39%">
+  <img src="Docs/Images/demo-volume3d.gif" alt="Volume3D: 비행 에이전트 64개가 막대를 넘어 위쪽 Goal로 올라가는 모습" width="51%">
 </p>
 
 ## 테스트
 
-`Window > General > Test Runner`의 EditMode에서 `Common.FlowField.Tests`를 실행합니다(279개, 약 24분). 시나리오가 샘플 씬을 열고 Play Mode에 직접 들어가므로, Enter Play Mode Options의 도메인·씬 다시 불러오기가 꺼져 있어야 합니다(이 프로젝트의 설정).
+`Window > General > Test Runner`의 EditMode에서 `Common.FlowField.Tests`를 실행합니다(279개, 약 25분). 시나리오가 샘플 씬을 열고 Play Mode에 직접 들어가므로, Enter Play Mode Options의 도메인·씬 다시 불러오기가 꺼져 있어야 합니다(이 프로젝트의 설정).
 
 | 분류 | 확인하는 것 |
 | --- | --- |
@@ -302,7 +303,7 @@ Manager 설정 항목, Bake 절차, API마다의 세부 동작, 상태마다 각
 
 <img src="Docs/Images/flowfield-uml.png" alt="FlowField 요청부터 조회까지의 핵심 흐름" width="40%">
 
-<img src="Docs/Images/flowfield-structure.png" alt="FlowField 주요 타입의 구조" width="80%">
+<img src="Docs/Images/flowfield-structure.png" alt="FlowField 주요 타입의 구조" width="100%">
 
 <sub>PlantUML 원본: [Docs/flowfield-uml.puml](Docs/flowfield-uml.puml)(흐름), [Docs/flowfield-structure.puml](Docs/flowfield-structure.puml)(구조). 빌드와 게시 순서는 [Docs/flowfield-pipeline.puml](Docs/flowfield-pipeline.puml)에 있습니다.</sub>
 
@@ -310,7 +311,7 @@ Manager 설정 항목, Bake 절차, API마다의 세부 동작, 상태마다 각
 - **Session**(`FlowFieldSession`)은 두 공간 모드가 같이 쓰는 파이프라인입니다. 수명, 이벤트, 빌드 루프, 등록부, 실패 규칙이 한 벌입니다.
 - **Builder**(`FlowFieldSurfaceBuilder`, `FlowFieldVolumeBuilder`)는 공간마다 다른 계산을 빌드 객체(`IFlowFieldBuild`)로 Session에 넘깁니다. Builder는 Session을 모르고 `IFlowFieldBuildHost`로 등록부만 읽습니다.
 - **Scheduler**(`FlowFieldBuildScheduler`)는 모든 Session을 프레임당 예산 하나로 돌아가며 진행합니다.
-- **조회**(`FlowFieldSampler`)는 공간별 cell view를 골라 게시 값을 읽고 공통 안전 규칙을 적용합니다.
+- **Sampler**(`FlowFieldSampler`)는 공간별 cell view를 골라 게시 값을 읽고 공통 안전 규칙을 적용합니다.
 - **Execution Boundary**(`FlowFieldExecutionBoundary`)는 이벤트를 가장 바깥 작업이 끝난 뒤 전달하므로, 핸들러 안에서 어떤 명령을 불러도 진행 중인 빌드가 깨지지 않습니다.
 
 ```
@@ -334,7 +335,7 @@ _FlowField/
 1. `FlowFieldManager.Api.cs`: 공개 API가 Session으로 넘어가는 곳
 2. `FlowFieldSession.Pipeline.cs`: 빌드 시작, 단계, 게시
 3. `FlowFieldSurfaceBuilder.Build.cs`: Surface2D 빌드 단계와 Job
-4. `FlowFieldSampleSafetyRule.cs`: 조회의 안전 규칙
+4. `FlowFieldSampleSafetyRule.cs`: `TrySample`의 안전 규칙
 5. `FlowFieldBuildScheduler.cs`: 프레임 예산
 
 코드 메시지(예외, 로그, Inspector 문구, XML·코드 주석, 샘플 화면 문구)는 모두 영어이고, README와 TechnicalNotes 본문은 한국어입니다.
