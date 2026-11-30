@@ -253,6 +253,10 @@ namespace Common.FlowField
             out float minHeight,
             out float maxHeight)
         {
+            // The whole grid's range is the Surface's own, found over the same
+            // cells when the Surface was checked.
+            if (rect.Covers(grid))
+                return surface.TryGetHeightRange(out minHeight, out maxHeight);
             minHeight = float.PositiveInfinity;
             maxHeight = float.NegativeInfinity;
             float[] heights = surface.Heights;
