@@ -11,6 +11,7 @@ Unity 프로젝트에서 쓰던 기능을 독립 모듈로 분리하고, `ToyPro
 ## 실행
 
 - Unity 2023.2.20f1 / URP로 `ToyProject`를 엽니다.
+- `ToyProject/Packages/manifest.json`에는 개발 중 Editor 자동화에 쓴 MCP for Unity 패키지(`com.coplaydev.unity-mcp`, GitHub)가 들어 있어, 처음 열 때 git과 네트워크가 필요합니다. 세 도구는 이 패키지를 쓰지 않으므로 지워도 됩니다.
 - 샘플 씬은 `FlowFieldSample`, `FlowFieldVolume3DSample`, `TransformPathSample`, `OptimizeToolSample`입니다. 상태와 조작법은 화면의 Overview Board가 보여 주고, `FlowFieldVolume3DSample`은 OnGUI 패널이 보여 줍니다.
 - FlowField, TransformPath, OptimizeTool은 다른 프로젝트로 옮기기 쉽게 시스템·에디터 어셈블리만 `Script/`에 두고, 샘플(씬·프리팹·설정 포함)은 `Samples/`에 둡니다. 이 저장소에서만 쓰는 도구는 `Dev/`에 있습니다: FlowField의 회귀 테스트와 규모 측정, TransformPath의 EditMode 테스트, OptimizeTool의 EditMode 테스트와 벤치마크입니다.
 - OptimizeTool은 Mesh 최적화와 Physics Recorder를 `Script/` 안에서 따로 옮길 수 있습니다. 어느 쪽을 옮기든 공용 Editor 어셈블리 `Script/Shared`도 함께 옮깁니다.
