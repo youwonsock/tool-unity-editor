@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;
 using UnityEngine;
 
@@ -74,14 +75,6 @@ namespace Common.FlowField
                 && SurfaceNormals.Length == cellCount
                 && CellFlags.Length == cellCount
                 && NeighborMasks.Length == cellCount;
-
-        internal void SetSurface(int index, float height, Vector3 normal)
-        {
-            SurfaceHeights[index] = height;
-            SurfaceNormals[index] = normal;
-            CellFlags[index] = 1;
-            ValidCellCount++;
-        }
     }
 
     internal enum FlowFieldSurfaceGroundScanStatus
@@ -94,8 +87,8 @@ namespace Common.FlowField
 
     /// <summary>
     /// The Surface2D ground scan in resumable steps: one downward ray per
-    /// cell, cast in RaycastCommand batches on worker threads, then the
-    /// neighbor masks in Burst chunks. Runtime builds run it at once
+    /// cell, built, cast in RaycastCommand batches and read back on worker
+    /// threads, then the neighbor masks in Burst chunks. Runtime builds run it at once
     /// (<see cref="ScanAll"/>); the Editor bake advances it from its update,
     /// so the raycast rows do not hold one callback. Its settings, result,
     /// status and progress callback are declared beside it.
@@ -108,6 +101,11 @@ namespace Common.FlowField
         private const int RaysPerBatch = 1024;
         private const int MinRaysPerBatch = 64;
         private const int RaysPerJob = 64;
+        // Rays per managed build and read-back job, and per batch when the
+        // step has no real budget.
+        private const int ManagedRaysPerJob = 256;
+        private const int MaxRaysPerBatch = 32768;
+        private const double UnboundedStepMilliseconds = 1e9;
         private const int MasksPerChunk = 16384;
         private const int MasksPerJob = 1024;
         private const float NormalEpsilonSqr = 0.000001f;
@@ -157,31 +155,75 @@ namespace Common.FlowField
                 QueryTriggerInteraction.Ignore,
                 Physics.queriesHitBackfaces);
 
-        /// <summary>A cell's ground from the closest hit of its ray; no hit leaves it without ground.</summary>
-        internal static void ApplyHit(
+        /// <summary>
+        /// A cell's ground from the closest hit of its ray: false for no hit, a hit outside Bake
+        /// Bounds or a face too steep to walk, which leave the cell without ground.
+        /// </summary>
+        internal static bool TryGroundHit(
             in FlowFieldSurfaceGroundScanSettings settings,
-            FlowFieldSurfaceGroundScanResult result,
-            int index,
-            in RaycastHit hit)
+            in RaycastHit hit,
+            out float height,
+            out Vector3 normal)
         {
+            height = 0f;
+            normal = default;
             if (hit.colliderInstanceID == 0 || !FlowFieldGridSpace.IsFinite(hit.point))
-                return;
+                return false;
             Bounds bounds = settings.BakeBounds;
-            float height = hit.point.y;
+            height = hit.point.y;
             if (height < bounds.min.y || height > bounds.max.y)
-                return;
+                return false;
 
-            Vector3 normal = hit.normal;
+            normal = hit.normal;
             if (!FlowFieldGridSpace.IsFinite(normal)
                 || normal.sqrMagnitude <= NormalEpsilonSqr)
-                return;
+                return false;
 
             normal.Normalize();
             if (Vector3.Dot(normal, Vector3.up) <= 0f
                 || Vector3.Angle(normal, Vector3.up) > settings.MaxSurfaceSlope)
-                return;
+                return false;
+            return true;
+        }
 
-            result.SetSurface(index, hit.point.y, normal);
+        // A batch's ground rays, built on worker threads. Not Burst-compiled:
+        // the managed code builds each ray exactly as a main-thread loop would.
+        private struct GroundRayJob : IJobParallelFor
+        {
+            [WriteOnly] public NativeArray<RaycastCommand> Commands;
+            public FlowFieldSurfaceGroundScanSettings Settings;
+            public QueryParameters Query;
+            public int Start;
+
+            public void Execute(int i)
+            {
+                FlowFieldGridSpace grid = Settings.Grid;
+                grid.FromFlatIndex(Start + i, out int x, out int z);
+                Commands[i] = GroundRay(Settings, grid.LocalToWorldCenter(x, z), Query);
+            }
+        }
+
+        // A batch's hits read into the result on worker threads, managed for
+        // the same reason, so every height and normal keeps its bits.
+        private unsafe struct GroundHitJob : IJobParallelFor
+        {
+            [ReadOnly] public NativeArray<RaycastHit> Hits;
+            public FlowFieldSurfaceGroundScanSettings Settings;
+            [NativeDisableUnsafePtrRestriction] public float* Heights;
+            [NativeDisableUnsafePtrRestriction] public Vector3* Normals;
+            [NativeDisableUnsafePtrRestriction] public byte* Flags;
+            public int Start;
+
+            public void Execute(int i)
+            {
+                RaycastHit hit = Hits[i];
+                if (!TryGroundHit(Settings, in hit, out float height, out Vector3 normal))
+                    return;
+                int index = Start + i;
+                Heights[index] = height;
+                Normals[index] = normal;
+                Flags[index] = 1;
+            }
         }
 
         private enum Phase
@@ -200,8 +242,6 @@ namespace Common.FlowField
         private string _error;
         private int _cursor;
         private bool _physicsSynchronized;
-        private RaycastCommand[] _commands;
-        private RaycastHit[] _hits;
         private double _millisecondsPerRay;
 
         internal FlowFieldSurfaceGroundScan(
@@ -320,52 +360,82 @@ namespace Common.FlowField
             }
         }
 
-        // One batch of ground rays, read back in cell order. Each ray keeps its
-        // closest hit, the hit Physics.Raycast returns. The progress callback
-        // still sees every row start; false when it cancels.
-        private bool ScanGroundBatch(double remainingMilliseconds)
+        // One batch of ground rays: built, cast and read back on worker
+        // threads, each ray keeping its closest hit, the hit Physics.Raycast
+        // returns. A step without a real budget (a runtime build) takes up to
+        // MaxRaysPerBatch rays at once; a budgeted step (the Editor bake) takes
+        // what its budget allows. The progress callback sees every row start
+        // of the batch first; false when it cancels.
+        private unsafe bool ScanGroundBatch(double remainingMilliseconds)
         {
             Stopwatch timer = Stopwatch.StartNew();
-            FlowFieldGridSpace grid = _settings.Grid;
             int start = _cursor;
-            int count = Math.Min(RaysPerBatch, _cellCount - start);
+            int count = Math.Min(
+                remainingMilliseconds >= UnboundedStepMilliseconds ? MaxRaysPerBatch : RaysPerBatch,
+                _cellCount - start);
             if (_millisecondsPerRay > 0d && remainingMilliseconds < count * _millisecondsPerRay)
                 count = Math.Max(Math.Min(MinRaysPerBatch, count), (int)(remainingMilliseconds / _millisecondsPerRay));
-            _commands ??= new RaycastCommand[RaysPerBatch];
-            _hits ??= new RaycastHit[RaysPerBatch];
-            QueryParameters query = GroundQuery(_settings);
-            for (int i = 0; i < count; i++)
-            {
-                grid.FromFlatIndex(start + i, out int x, out int z);
-                _commands[i] = GroundRay(_settings, grid.LocalToWorldCenter(x, z), query);
-            }
-            // Whole-array copies in and out keep the per-ray work managed.
+            if (!ReportRows(start, count))
+                return false;
+
             var commands = new NativeArray<RaycastCommand>(count, Allocator.TempJob, NativeArrayOptions.UninitializedMemory);
             var hits = new NativeArray<RaycastHit>(count, Allocator.TempJob);
+            var pins = new FlowFieldPinnedArrays(3);
+            JobHandle last = default;
             try
             {
-                NativeArray<RaycastCommand>.Copy(_commands, commands, count);
-                RaycastCommand.ScheduleBatch(commands, hits, RaysPerJob, 1).Complete();
-                NativeArray<RaycastHit>.Copy(hits, _hits, count);
+                last = new GroundRayJob
+                {
+                    Commands = commands,
+                    Settings = _settings,
+                    Query = GroundQuery(_settings),
+                    Start = start,
+                }.Schedule(count, ManagedRaysPerJob);
+                last = RaycastCommand.ScheduleBatch(commands, hits, RaysPerJob, 1, last);
+                last = new GroundHitJob
+                {
+                    Hits = hits,
+                    Settings = _settings,
+                    Heights = pins.Pin(_result.SurfaceHeights),
+                    Normals = pins.Pin(_result.SurfaceNormals),
+                    Flags = pins.Pin(_result.CellFlags),
+                    Start = start,
+                }.Schedule(count, ManagedRaysPerJob, last);
+                last.Complete();
             }
             finally
             {
+                // Whatever was scheduled finishes before its arrays go.
+                last.Complete();
+                pins.Release();
                 commands.Dispose();
                 hits.Dispose();
             }
-            for (int i = 0; i < count; i++)
+
+            byte[] flags = _result.CellFlags;
+            int valid = 0;
+            for (int index = start; index < start + count; index++)
+                valid += flags[index];
+            _result.ValidCellCount += valid;
+            _cursor = start + count;
+            _millisecondsPerRay = timer.Elapsed.TotalMilliseconds / count;
+            return true;
+        }
+
+        // Calls the progress callback for each row that starts in the batch.
+        private bool ReportRows(int start, int count)
+        {
+            if (_progress == null)
+                return true;
+            FlowFieldGridSpace grid = _settings.Grid;
+            for (int z = (start + grid.Width - 1) / grid.Width; z * grid.Width < start + count; z++)
             {
-                int index = start + i;
-                grid.FromFlatIndex(index, out int x, out int z);
-                if (x == 0 && _progress != null && !_progress(z, grid.Depth))
+                if (!_progress(z, grid.Depth))
                 {
                     Cancel();
                     return false;
                 }
-                ApplyHit(_settings, _result, index, in _hits[i]);
-                _cursor = index + 1;
             }
-            _millisecondsPerRay = timer.Elapsed.TotalMilliseconds / count;
             return true;
         }
 

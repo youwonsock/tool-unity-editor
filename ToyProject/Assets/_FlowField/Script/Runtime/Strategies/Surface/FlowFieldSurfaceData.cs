@@ -1,4 +1,7 @@
 using System;
+using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
+using Unity.Jobs;
 using UnityEngine;
 
 namespace Common.FlowField
@@ -189,7 +192,10 @@ namespace Common.FlowField
             return _hasHeightRange;
         }
 
-        private bool ValidateArrays(out float minHeight, out float maxHeight, out bool hasHeightRange)
+        // Checks every cell and finds the height range: cells in chunks on
+        // worker threads, with the same managed code a single loop ran, and the
+        // chunks combined in cell order, so the range keeps its bits.
+        private unsafe bool ValidateArrays(out float minHeight, out float maxHeight, out bool hasHeightRange)
         {
             minHeight = float.PositiveInfinity;
             maxHeight = float.NegativeInfinity;
@@ -200,35 +206,106 @@ namespace Common.FlowField
                 || _neighborMasks.Length != CellCount)
                 return false;
 
-            int validCount = 0;
-            for (int index = 0; index < CellCount; index++)
+            int chunkCount = (CellCount + CellsPerValidationChunk - 1) / CellsPerValidationChunk;
+            var chunks = new NativeArray<ValidationChunk>(chunkCount, Allocator.TempJob);
+            var pins = new FlowFieldPinnedArrays(4);
+            try
             {
-                if ((_surfaceFlags[index] & ~ValidSurface) != 0)
-                    return false;
-                if (!FlowFieldGridSpace.IsFinite(_surfaceHeights[index])
-                    || !FlowFieldGridSpace.IsFinite(_surfaceNormals[index]))
-                    return false;
-                if (!IsSurfaceValidUnchecked(index))
+                new ValidationJob
                 {
-                    if (_neighborMasks[index] != 0)
+                    Heights = pins.Pin(_surfaceHeights),
+                    Normals = pins.Pin(_surfaceNormals),
+                    Flags = pins.Pin(_surfaceFlags),
+                    NeighborMasks = pins.Pin(_neighborMasks),
+                    CellCount = CellCount,
+                    Chunks = chunks,
+                }.Schedule(chunkCount, 1).Complete();
+
+                int validCount = 0;
+                for (int chunk = 0; chunk < chunkCount; chunk++)
+                {
+                    ValidationChunk result = chunks[chunk];
+                    if (result.Failed)
                         return false;
-                    continue;
+                    validCount += result.ValidCount;
+                    minHeight = Mathf.Min(minHeight, result.MinHeight);
+                    maxHeight = Mathf.Max(maxHeight, result.MaxHeight);
                 }
-
-                Vector3 normal = _surfaceNormals[index];
-                if (normal.sqrMagnitude <= NormalEpsilonSqr
-                    || !FlowFieldGridSpace.IsFinite(normal)
-                    || Vector3.Dot(normal, Vector3.up) <= 0f)
+                if (validCount != ValidCellCount)
                     return false;
-                validCount++;
-                minHeight = Mathf.Min(minHeight, _surfaceHeights[index]);
-                maxHeight = Mathf.Max(maxHeight, _surfaceHeights[index]);
+                hasHeightRange = validCount > 0;
+                return true;
             }
+            finally
+            {
+                pins.Release();
+                chunks.Dispose();
+            }
+        }
 
-            if (validCount != ValidCellCount)
-                return false;
-            hasHeightRange = validCount > 0;
-            return true;
+        private const int CellsPerValidationChunk = 4096;
+
+        private struct ValidationChunk
+        {
+            public int ValidCount;
+            public float MinHeight;
+            public float MaxHeight;
+            public bool Failed;
+        }
+
+        // Not Burst-compiled: the checks and the range run as managed code,
+        // exactly as on the main thread.
+        private unsafe struct ValidationJob : IJobParallelFor
+        {
+            [NativeDisableUnsafePtrRestriction] public float* Heights;
+            [NativeDisableUnsafePtrRestriction] public Vector3* Normals;
+            [NativeDisableUnsafePtrRestriction] public byte* Flags;
+            [NativeDisableUnsafePtrRestriction] public byte* NeighborMasks;
+            public int CellCount;
+            public NativeArray<ValidationChunk> Chunks;
+
+            public void Execute(int chunk)
+            {
+                int start = chunk * CellsPerValidationChunk;
+                int end = Math.Min(CellCount, start + CellsPerValidationChunk);
+                var result = new ValidationChunk
+                {
+                    MinHeight = float.PositiveInfinity,
+                    MaxHeight = float.NegativeInfinity,
+                };
+                for (int index = start; index < end; index++)
+                {
+                    if ((Flags[index] & ~ValidSurface) != 0
+                        || !FlowFieldGridSpace.IsFinite(Heights[index])
+                        || !FlowFieldGridSpace.IsFinite(Normals[index]))
+                    {
+                        result.Failed = true;
+                        break;
+                    }
+                    if ((Flags[index] & ValidSurface) == 0)
+                    {
+                        if (NeighborMasks[index] != 0)
+                        {
+                            result.Failed = true;
+                            break;
+                        }
+                        continue;
+                    }
+
+                    Vector3 normal = Normals[index];
+                    if (normal.sqrMagnitude <= NormalEpsilonSqr
+                        || !FlowFieldGridSpace.IsFinite(normal)
+                        || Vector3.Dot(normal, Vector3.up) <= 0f)
+                    {
+                        result.Failed = true;
+                        break;
+                    }
+                    result.ValidCount++;
+                    result.MinHeight = Mathf.Min(result.MinHeight, Heights[index]);
+                    result.MaxHeight = Mathf.Max(result.MaxHeight, Heights[index]);
+                }
+                Chunks[chunk] = result;
+            }
         }
 
         private bool IsSurfaceValidUnchecked(int index)

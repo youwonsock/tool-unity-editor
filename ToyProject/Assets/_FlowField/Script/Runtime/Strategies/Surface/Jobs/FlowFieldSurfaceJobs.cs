@@ -327,10 +327,15 @@ namespace Common.FlowField
             => FlowFieldSurfaceJobMath.CellCenter(Origin, x, z, CellSize, height);
     }
 
-    /// <summary>The topology pass of the Surface2D Goal stage.</summary>
+    /// <summary>
+    /// The topology pass of the Surface2D Goal stage. Each cell's mask reads
+    /// only fixed inputs, so the cells run in parallel.
+    /// </summary>
     [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard)]
-    internal unsafe struct FlowFieldSurfaceTopologyJob : IJob
+    internal unsafe struct FlowFieldSurfaceTopologyJob : IJobParallelFor
     {
+        internal const int CellsPerJob = 2048;
+
         private const int NeighborCount = FlowFieldNeighborUtility.SurfaceCount;
         private const byte ValidSurface = 1;
 
@@ -347,25 +352,21 @@ namespace Common.FlowField
         internal fixed int DeltaX[NeighborCount];
         internal fixed int DeltaZ[NeighborCount];
 
-        public void Execute()
+        public void Execute(int index)
         {
-            int count = Width * Depth;
-            for (int index = 0; index < count; index++)
+            Topology[index] = 0;
+            if (!Traversable(index))
+                return;
+            int z = index / Width;
+            int x = index - z * Width;
+            int connections = NeighborMasks[index];
+            int mask = 0;
+            for (int direction = 0; direction < NeighborCount; direction++)
             {
-                Topology[index] = 0;
-                if (!Traversable(index))
-                    continue;
-                int z = index / Width;
-                int x = index - z * Width;
-                int connections = NeighborMasks[index];
-                int mask = 0;
-                for (int direction = 0; direction < NeighborCount; direction++)
-                {
-                    if ((connections & (1 << direction)) != 0 && CanTraverse(x, z, direction, connections))
-                        mask |= 1 << direction;
-                }
-                Topology[index] = (byte)mask;
+                if ((connections & (1 << direction)) != 0 && CanTraverse(x, z, direction, connections))
+                    mask |= 1 << direction;
             }
+            Topology[index] = (byte)mask;
         }
 
         private bool Traversable(int index)
