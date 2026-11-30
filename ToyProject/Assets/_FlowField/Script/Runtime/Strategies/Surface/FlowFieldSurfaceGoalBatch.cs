@@ -17,6 +17,9 @@ namespace Common.FlowField
         internal int[] PortalDirections = Array.Empty<int>();
         internal int[] PortalCosts = Array.Empty<int>();
         internal float[] PortalHeights = Array.Empty<float>();
+        // The arrays of the Goal layer the last publication replaced, which
+        // the next publication fills instead of allocating a layer.
+        internal readonly FlowFieldSpareArrays Spares = new FlowFieldSpareArrays();
 
         internal void ResizePortals(int count)
         {
@@ -31,6 +34,7 @@ namespace Common.FlowField
         {
             Solve.Dispose();
             Workspace.Release();
+            Spares.Clear();
         }
     }
 

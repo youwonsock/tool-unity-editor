@@ -326,12 +326,15 @@ namespace Common.FlowField
                 // A removed Goal, or a world Goal no way reaches any more.
                 if (!ReferenceEquals(goals.Find(item.Entry.Id), item.Entry) || FlowFieldGoalSet.IsCutOff(item.Entry, item.Seeds))
                     continue;
+                FlowFieldSpareArrays spares = item.Scratch.Spares;
+                FlowFieldGoalLayer goal = CreateGoalLayer(item.Scratch.Workspace, spares);
                 FlowFieldField field = new FlowFieldField(
                     batch.Base.Grid,
                     batch.Base.Scene,
                     batch.Base.Agent,
-                    CreateGoalLayer(item.Scratch.Workspace));
+                    goal);
                 changed |= !FlowFieldField.HasSameContent(item.Entry.Field, field);
+                spares.RetireOwnedGoal(item.Entry.Field?.Goal, goal);
                 item.Entry.Field = field;
                 item.Entry.BuiltSeeds = item.Seeds;
                 item.Entry.BuiltRequestRevision = item.RequestRevision;
@@ -340,26 +343,35 @@ namespace Common.FlowField
             return changed;
         }
 
-        // A published Goal layer owns its arrays: the workspace builds the
-        // next field of the same Goal.
-        private static FlowFieldGoalLayer CreateGoalLayer(FlowFieldSurfaceWorkspace workspace)
+        // A published Goal layer owns its arrays, copies of the workspace,
+        // which builds the next field of the same Goal. The copies go into the
+        // arrays of the layer the last publication replaced, when it had them.
+        private static FlowFieldGoalLayer CreateGoalLayer(FlowFieldSurfaceWorkspace workspace, FlowFieldSpareArrays spares)
         {
             int count = workspace.Capacity;
-            var topology = new uint[count];
+            uint[] topology = FlowFieldSpareArrays.Take(ref spares.Topology, count);
+            byte[] masks = workspace.TopologyMasks;
             for (int i = 0; i < count; i++)
-                topology[i] = workspace.TopologyMasks[i];
+                topology[i] = masks[i];
             return new FlowFieldGoalLayer(
                 topology,
-                (FlowFieldGoalFlags[])workspace.GoalFlags.Clone(),
-                (int[])workspace.NextCells.Clone(),
-                (Vector3[])workspace.BaseDirections.Clone(),
-                (float[])workspace.BaseSpeedMultipliers.Clone(),
-                (Vector3[])workspace.FinalDirections.Clone(),
-                (float[])workspace.FinalSpeedMultipliers.Clone(),
-                (bool[])workspace.ModifierInfluence.Clone(),
+                CopyInto(workspace.GoalFlags, ref spares.GoalFlags),
+                CopyInto(workspace.NextCells, ref spares.Next),
+                CopyInto(workspace.BaseDirections, ref spares.Directions),
+                CopyInto(workspace.BaseSpeedMultipliers, ref spares.Speeds),
+                CopyInto(workspace.FinalDirections, ref spares.FinalDirections),
+                CopyInto(workspace.FinalSpeedMultipliers, ref spares.FinalSpeeds),
+                CopyInto(workspace.ModifierInfluence, ref spares.ModifierInfluence),
                 workspace.HasActiveGoal,
                 workspace.ResolvedGoalIndex,
-                workspace.HasActiveGoal ? (int[])workspace.Costs.Clone() : null);
+                workspace.HasActiveGoal ? CopyInto(workspace.Costs, ref spares.Costs) : null);
+        }
+
+        private static T[] CopyInto<T>(T[] source, ref T[] spare)
+        {
+            T[] copy = FlowFieldSpareArrays.Take(ref spare, source.Length);
+            Array.Copy(source, copy, source.Length);
+            return copy;
         }
     }
 }

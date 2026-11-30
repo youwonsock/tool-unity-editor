@@ -85,6 +85,20 @@ namespace Common.FlowField
             Keep(ref Costs, replaced.Distances, next.Distances);
         }
 
+        /// <summary>
+        /// A Surface2D additional Goal's layer was replaced. Every array of it,
+        /// the topology and the Modifier influence included, is its own copy of
+        /// the Goal's workspace, so all of them come back here.
+        /// </summary>
+        internal void RetireOwnedGoal(FlowFieldGoalLayer replaced, FlowFieldGoalLayer next)
+        {
+            if (replaced == null)
+                return;
+            RetireGoal(replaced, next);
+            Keep(ref Topology, replaced.Topology, next.Topology);
+            Keep(ref ModifierInfluence, replaced.ModifierInfluence, next.ModifierInfluence);
+        }
+
         // A mode that does not keep an array leaves the spare it has alone.
         private static void Keep<T>(ref T[] slot, T[] replaced, T[] current)
         {
