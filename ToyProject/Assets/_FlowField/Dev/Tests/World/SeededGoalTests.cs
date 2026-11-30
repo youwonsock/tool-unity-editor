@@ -12,6 +12,8 @@ namespace Common.FlowField.Tests
     /// Goal there. Seeds with costs give every cell the fewest steps from any
     /// seed, as a multi-source search over the field's links counts them, and
     /// a cell whose cheapest way is its seed across the border steps there.
+    /// Seeds with no cell stop every cell, and a batch begun from seeds with
+    /// a cell before them publishes nothing.
     /// </summary>
     [TestFixture, Category("World")]
     internal sealed class SeededGoalTests
@@ -93,6 +95,57 @@ namespace Common.FlowField.Tests
                 Assert.That(matches, Is.True, "A cell steps across the border only along its cheapest seed.");
             }
             Assert.That(session.TrySampleGoal(id, grid.CellCenter(cells[1]), out _), Is.True);
+        }
+
+        // A world Goal's batch begins from seeds with a cell, and seeds with
+        // none arrive before it publishes: the field that led goes at once,
+        // the batch publishes nothing, and the field built then stops every
+        // cell. Seeds with no cell toward another Goal cell build nothing.
+        [TestCase(FlowFieldPlayScene.SampleScene)]
+        [TestCase(FlowFieldPlayScene.VolumeScene)]
+        public void SeedsWithNoCellStopTheFieldAndTheBatchBegunBefore(string scene)
+        {
+            FlowFieldSession session = Open(scene);
+            FlowFieldField published = Published(session);
+            FlowFieldGridSpace grid = published.Grid;
+            int first = FlowFieldObstacleProbe.PickOpenCell(published, grid.CellCount / 3, fullSpeed: true);
+            int second = FlowFieldObstacleProbe.PickOpenCell(published, grid.CellCount / 2, fullSpeed: true);
+            int id = FlowFieldGoalSet.NextId();
+            session.AddGoalCommand(FlowFieldGoalKind.Shared, FlowFieldGoalRequest.Position(grid.CellCenter(first)), id, world: true);
+            int[] none = new int[0];
+            int[] start = { FlowFieldGoalSeeds.NoDirection };
+            Assert.That(session.SetGoalSeedsCommand(id, Seeds(new[] { first }, new[] { 0 }, start, -1, -5, 0, -5)), Is.True);
+            Settle(session, "with a seed at the first cell");
+            Assert.That(FlowFieldWorldTestScene.StopsEverywhere(session.GoalField(id)), Is.False);
+
+            Assert.That(session.SetGoalSeedsCommand(id, Seeds(new[] { second }, new[] { 0 }, start, -1, -5, 0, -5)), Is.True);
+            // A Surface2D batch begins whatever the budget and leaves its
+            // solve running; a Volume3D one needs a check to begin and one for
+            // its first step (FlowFieldProtocolScenes).
+            int checks = grid.SpaceMode == FlowFieldSpaceMode.Volume3D ? 2 : 0;
+            session.Pump(FlowFieldTestBudget.AfterChecks(checks), waitForWorker: false);
+            Assert.That(session.HasActiveBuild, Is.True, "The batch from the second cell never began, or ended in one step.");
+            Assert.That(session.SetGoalSeedsCommand(id, Seeds(none, none, none, -1, -5, 0, -5)), Is.True);
+            Assert.That(session.GoalField(id), Is.Null, "The field that led stayed.");
+            // Pumps of a few steps, so each publish is seen on its own.
+            for (int pump = 0; pump < 512 && !IsIdle(session); pump++)
+            {
+                session.Pump(FlowFieldTestBudget.AfterChecks(checks), waitForWorker: true);
+                FlowFieldField field = session.GoalField(id);
+                Assert.That(field == null || FlowFieldWorldTestScene.StopsEverywhere(field), Is.True,
+                    "The batch begun before published a field that leads.");
+            }
+            Settle(session, "with seeds with no cell");
+            Assert.That(session.IsGoalReady(id), Is.True);
+            Assert.That(FlowFieldWorldTestScene.StopsEverywhere(session.GoalField(id)), Is.True, "Seeds with no cell stop every cell.");
+
+            int revision = session.Revision;
+            FlowFieldGoalSet.Entry entry = session.Goals.Find(id);
+            int requestRevision = entry.RequestRevision;
+            Assert.That(session.SetGoalSeedsCommand(id, Seeds(none, none, none, -1, 7, 0, 7)), Is.True);
+            Assert.That(entry.RequestRevision, Is.EqualTo(requestRevision), "Seeds with no cell toward another Goal cell asked for a build.");
+            Settle(session, "after seeds with no cell toward another Goal cell");
+            Assert.That(session.Revision, Is.EqualTo(revision));
         }
 
         // The steps a field's links need from the nearest seed, with its cost.
