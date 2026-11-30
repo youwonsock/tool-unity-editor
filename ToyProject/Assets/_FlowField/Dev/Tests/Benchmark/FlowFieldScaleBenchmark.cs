@@ -92,6 +92,8 @@ namespace Common.FlowField.Tests
             public string name, spaceMode;
             public int cells, obstacles;
             public double managedMegabytes, bytesPerCell;
+            // What one more Shared Goal (built, then moved once) and one more agent type add.
+            public double goalMegabytes, goalBytesPerCell, agentTypeMegabytes, agentTypeBytesPerCell;
             public List<Scenario> scenarios = new List<Scenario>();
             public List<SampleCost> samples = new List<SampleCost>();
         }
@@ -162,7 +164,9 @@ namespace Common.FlowField.Tests
                         + $"per simulated 60 fps frame with the {FlowFieldBuildSettings.BudgetMilliseconds} ms budget and the rest "
                         + "of the frame is left to the worker threads; latency = the frames until the field is current, each "
                         + "16.7 ms or the pump time when longer; memory = managed heap growth after the Goal and obstacle moves, "
-                        + $"spare arrays included; median of {Repeats} repeats ({FirstBuildRepeats} for first builds, Release then "
+                        + "spare arrays included; per Goal = growth after adding one Shared Goal and moving it once; per agent "
+                        + "type = growth from a fresh Init to a fresh Init with one more type; "
+                        + $"median of {Repeats} repeats ({FirstBuildRepeats} for first builds, Release then "
                         + $"Init), the worst frame also as the maximum over them; samples at {SampleCount} random positions.",
                 };
                 foreach (Case scale in Cases)
@@ -239,6 +243,9 @@ namespace Common.FlowField.Tests
                     result.scenarios.Add(Summarize("Ground change (NotifyCellsDirty)", groundChanges));
                 }
 
+                MeasureGoalMemory(scale, manager, goalA, goalB, result);
+                MeasureAgentTypeMemory(scale, manager, moverCollider, goalA, result);
+
                 var firstBuilds = new List<Run>();
                 for (int i = 0; i < FirstBuildRepeats; i++)
                 {
@@ -267,8 +274,62 @@ namespace Common.FlowField.Tests
             manager.SetGoal(FlowFieldGoalRequest.Position(goal));
         }
 
+        private static void MeasureGoalMemory(Case scale, FlowFieldManager manager, Vector3 goalA, Vector3 goalB, CaseResult result)
+        {
+            long before = GC.GetTotalMemory(true);
+            FlowFieldGoalHandle goal = manager.AddGoal(FlowFieldGoalKind.Shared, FlowFieldGoalRequest.Position(goalB));
+            Pump(manager, () => manager.IsGoalReady(goal));
+            Assert.That(manager.SetGoal(goal, FlowFieldGoalRequest.Position(goalA)), Is.True, "The added Goal did not move.");
+            Pump(manager, () => manager.IsGoalReady(goal));
+            long after = GC.GetTotalMemory(true);
+            result.goalMegabytes = (after - before) / (1024d * 1024d);
+            result.goalBytesPerCell = (after - before) / (double)scale.Cells;
+            manager.RemoveGoal(goal);
+            Pump(manager);
+        }
+
+        // A fresh Init with the Default type alone against a fresh Init with
+        // one more type of the Manager's own settings but a wider clearance,
+        // so neither holds the spare arrays of a running field; then back to
+        // the Default type alone.
+        private static void MeasureAgentTypeMemory(Case scale, FlowFieldManager manager, Collider mover, Vector3 goal, CaseResult result)
+        {
+            manager.Release();
+            Start(manager, mover, goal);
+            Pump(manager);
+            long before = GC.GetTotalMemory(true);
+            manager.Release();
+            SetAgentType(manager, true);
+            Start(manager, mover, goal);
+            Assert.That(manager.TryGetAgentType("Wide", out FlowFieldAgentType type), Is.True, "The added agent type is missing.");
+            Pump(manager, () => manager.IsAgentTypeReady(type));
+            long after = GC.GetTotalMemory(true);
+            result.agentTypeMegabytes = (after - before) / (1024d * 1024d);
+            result.agentTypeBytesPerCell = (after - before) / (double)scale.Cells;
+            manager.Release();
+            SetAgentType(manager, false);
+            Start(manager, mover, goal);
+            Pump(manager);
+        }
+
+        private static void SetAgentType(FlowFieldManager manager, bool add)
+        {
+            var serialized = new SerializedObject(manager);
+            SerializedProperty types = serialized.FindProperty(FlowFieldManager.PropertyNames.AgentTypes);
+            types.arraySize = add ? 1 : 0;
+            if (add)
+            {
+                SerializedProperty type = types.GetArrayElementAtIndex(0);
+                type.FindPropertyRelative("Name").stringValue = "Wide";
+                type.FindPropertyRelative("Clearance").floatValue = 0.5f;
+                type.FindPropertyRelative("MaxSlope").floatValue = serialized.FindProperty("_surface.MaxSlope").floatValue;
+                type.FindPropertyRelative("MaxStepHeight").floatValue = serialized.FindProperty("_surface.MaxStepHeight").floatValue;
+            }
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
         /// <summary>Pumps once per simulated frame until the published field answers every accepted input.</summary>
-        private static Run Pump(FlowFieldManager manager)
+        private static Run Pump(FlowFieldManager manager, Func<bool> alsoDone = null)
         {
             var run = new Run();
             var wall = Stopwatch.StartNew();
@@ -288,7 +349,7 @@ namespace Common.FlowField.Tests
                 run.MainThreadMs += milliseconds;
                 run.WorstFrameMs = Math.Max(run.WorstFrameMs, milliseconds);
                 Assert.That(manager.IsFaulted, Is.False, manager.LastError);
-                if (manager.IsReady && !manager.IsRebuilding)
+                if (manager.IsReady && !manager.IsRebuilding && (alsoDone == null || alsoDone()))
                     break;
                 int rest = (int)(FrameMilliseconds - frame.Elapsed.TotalMilliseconds);
                 if (rest > 0)
@@ -438,7 +499,7 @@ namespace Common.FlowField.Tests
         {
             var text = new System.Text.StringBuilder();
             text.Append($"{result.name} ({result.cells:N0} cells, {result.obstacles} boxes): {result.managedMegabytes:F1} MB "
-                + $"({result.bytesPerCell:F0} B/cell)");
+                + $"({result.bytesPerCell:F0} B/cell), +{result.goalMegabytes:F1} MB per Goal, +{result.agentTypeMegabytes:F1} MB per agent type");
             foreach (Scenario scenario in result.scenarios)
                 text.Append($"; {scenario.name} {scenario.medianFrames:F0} frames ({scenario.medianLatencyMs:F0} ms), main "
                     + $"{scenario.medianMainThreadMs:F1} ms, worst frame {scenario.worstFrameMs:F1} ms");
