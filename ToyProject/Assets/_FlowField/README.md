@@ -17,9 +17,14 @@
 | 라이선스 | [MIT](../../../LICENSE) |
 
 <p align="center">
-  <img src="Docs/Images/feature-surface2d-runtime-baseline.png" alt="Surface2D: 서쪽 경사로가 막혀 물리 에이전트 1,000개가 미로를 돌아 동쪽 경사로로 가는 모습" width="56%">
-  <img src="Docs/Images/feature-volume3d-editor-full-volume.png" alt="Volume3D: Bounds 안 모든 칸의 방향이 장애물을 입체적으로 돌아 Goal로 모이는 Scene View 표시" width="36%">
+  <img src="Docs/Images/demo-surface2d.gif" alt="Surface2D: 물리 에이전트 1,000개가 동쪽 경사로로 돌아가다가, 서쪽 경사로의 게이트를 열자 다시 빌드된 필드를 따라 서쪽으로 방향을 바꾸는 모습" width="100%">
 </p>
+<p align="center">
+  <img src="Docs/Images/feature-volume3d-editor-full-volume.png" alt="Volume3D: Bounds 안 모든 칸의 방향이 장애물을 입체적으로 돌아 Goal로 모이는 Scene View 표시" width="39%">
+  <img src="Docs/Images/demo-volume3d.gif" alt="Volume3D: 비행 에이전트 64개가 막대를 넘어 위쪽 Goal로 올라가는 모습" width="51%">
+</p>
+
+위: Surface2D 에이전트 1,000개. 동쪽 경사로로 돌아가던 군중이, 서쪽 경사로의 게이트를 열자 다시 빌드된 필드를 따라 서쪽으로 방향을 바꿉니다(2배속, 게임 시간 고정 캡처). 아래: Volume3D의 Scene View 방향장과, 막대를 넘어 Goal로 올라가는 비행 에이전트 64개.
 
 ## 결과 요약
 
@@ -247,11 +252,18 @@ Manager 설정 항목, Bake 절차, API마다의 세부 동작, 상태마다 각
 
 ## 화면
 
-**Surface2D:** 왼쪽은 Goal과 장애물을 바꾼 뒤의 흐름, 오른쪽은 Scene View의 방향장 미리보기입니다. 표시 표본을 줄여도 계산 해상도는 바뀌지 않습니다.
+**Surface2D:** 왼쪽은 서쪽 경사로의 게이트가 막혀 동쪽으로 돌아가는 기본 흐름, 오른쪽은 게이트를 열고 다음 Goal로 바꾼 뒤의 흐름입니다.
 
 <p align="center">
+  <img src="Docs/Images/feature-surface2d-runtime-baseline.png" alt="Surface2D: 서쪽 경사로가 막혀 물리 에이전트 1,000개가 미로를 돌아 동쪽 경사로로 가는 모습" width="48%">
   <img src="Docs/Images/feature-surface2d-runtime-rebuild.png" alt="Surface2D Goal·장애물 변경 후 화면" width="48%">
-  <img src="Docs/Images/feature-surface2d-editor-overview.png" alt="Surface2D Scene View 방향장 미리보기" width="48%">
+</p>
+
+**Scene View 미리보기:** 왼쪽은 Surface2D의 방향장, 오른쪽은 Volume3D의 가운데 Y 단면입니다. 표시 표본을 줄여도 계산 해상도는 바뀌지 않습니다.
+
+<p align="center">
+  <img src="Docs/Images/feature-surface2d-editor-overview.png" alt="Surface2D Scene View 방향장 미리보기" width="44%">
+  <img src="Docs/Images/feature-volume3d-editor-slice.png" alt="Volume3D 가운데 Y 단면 Scene View 방향장" width="44%">
 </p>
 
 **Volume3D:** 왼쪽은 비행 에이전트 64개의 기본 실행, 오른쪽은 Gate와 Goal 높이를 바꾼 뒤입니다. 코너가 막힌 대각선 이동은 막습니다.
