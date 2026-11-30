@@ -366,7 +366,7 @@ Inspector는 그룹마다 제목을 달고, 지금 Space Mode가 읽지 않는 �
 - 이웃 마스크는 Burst Job이 16,384셀씩 만듭니다.
 - Editor Bake는 같은 scan을 단계마다 2ms 예산으로 나눠 돌리고, 묶음은 직전 묶음의 ray당 시간으로 남은 예산에 맞게 줄입니다(최소 64개).
 - BFS가 예정된 빌드는 사전 합성을 생략하고, 완료 후 전체를 한 번 합성합니다.
-- 장애물 마스크는 다시 만들 영역의 사각형을 한 번 조회해 Collider 목록을 얻습니다. 조회의 높이는 그 사각형 안에서 지면이 있는 칸의 가장 낮은 높이부터 가장 높은 높이까지입니다. 지면이 없는 칸은 막히지 않으므로 그 칸은 보지 않습니다. 목록이 4,096개(`FlowFieldOverlapUtility.MaxOverlapHits`)에 이르면 사각형을 긴 변을 따라 반으로 나눠 각각 자기 칸의 높이로 다시 조회하고, 다 담길 때까지 나눕니다. 높낮이가 큰 지형에서 높이 범위 안에 있지만 어느 칸의 상자에도 닿지 않는 Collider는 나눈 사각형의 조회에서 빠집니다. 칸의 판정은 그 칸의 상자에 겹치는 Collider만 보고, 나눈 사각형의 조회도 그 칸들에 닿는 Collider를 모두 담으므로 결과는 한 번에 모두 담은 목록과 같습니다. 그래서 격자 전체의 장애물 수에는 상한이 없습니다.
+- 장애물 마스크는 다시 만들 영역의 사각형을 한 번 조회해 Collider 목록을 얻습니다. 조회의 높이는 그 사각형 안에서 지면이 있는 칸의 가장 낮은 높이부터 가장 높은 높이까지입니다. 지면이 없는 칸은 막히지 않으므로 그 칸은 보지 않습니다. 격자 전체의 사각형은 지면을 검사할 때 같은 칸들로 구해 둔 높이 범위를 그대로 씁니다. 목록이 4,096개(`FlowFieldOverlapUtility.MaxOverlapHits`)에 이르면 사각형을 긴 변을 따라 반으로 나눠 각각 자기 칸의 높이로 다시 조회하고, 다 담길 때까지 나눕니다. 높낮이가 큰 지형에서 높이 범위 안에 있지만 어느 칸의 상자에도 닿지 않는 Collider는 나눈 사각형의 조회에서 빠집니다. 칸의 판정은 그 칸의 상자에 겹치는 Collider만 보고, 나눈 사각형의 조회도 그 칸들에 닿는 Collider를 모두 담으므로 결과는 한 번에 모두 담은 목록과 같습니다. 그래서 격자 전체의 장애물 수에는 상한이 없습니다.
 - 한 칸까지 나눈 조회는 그 칸의 지면 높이에서 장애물 검사 상자(Clearance만큼 넓힌 셀, Obstacle Check Height)만 봅니다. 그 상자 하나에 겹치는 장애물이 4,096개에 이를 때만 Session이 Fault 납니다. 일부만 쓰면 장애물을 놓치기 때문입니다. Volume3D는 이때 셀별 검사로 넘어갑니다.
 - 특정 Collider가 한 셀에 닿는지 확인할 때(장애물 마스크, Modifier 영향 영역, Volume3D 셀별 검사)도 같은 상한을 씁니다.
 
@@ -383,7 +383,8 @@ Inspector는 그룹마다 제목을 달고, 지금 Space Mode가 읽지 않는 �
 - 등록하지 않은 Collider는 `RequestRebuild()`나 `NotifyCellsDirty()`의 전체 조회, 또는 `NotifyObstacleRegionDirty()`와 sweep이 알린 영역의 조회에서 반영됩니다. `BakedBase`의 `RequestRebuild()`는 Bake를 다시 읽고 바뀐 영역만 다시 조회하므로(sweep이 돌면 모든 셀), 그 밖의 자리는 영역 알림이나 sweep으로 반영합니다.
 - 교체된 게시 배열은 다음 빌드에 다시 씁니다(`FlowFieldSpareArrays.Take`, Surface 게시도 같습니다). 가져온 배열은 지우지 않습니다. 빌드가 모든 칸을 읽기 전에 쓰기 때문입니다.
   - Volume의 막힘은 게시 막힘이나 Bake 복사, 또는 전체 조회가 채우고, 나머지는 Static Bake 복사나 풀이 Job이 모든 칸에 씁니다(탈출 Job은 먼저 전부 0으로 씁니다).
-  - 최종 필드는 Modifier 단계가 기본 필드를 4,096개씩 나눠 복사한 데서 시작합니다.
+  - 최종 필드는 Modifier 단계가 기본 필드를 4,096개씩 나눠 복사한 데서 시작합니다. 빌드에 Modifier가 하나도 없으면 최종 방향·속도 배열은 기본 배열을 그대로 쓰고 복사하지 않습니다. Modifier가 모두 해제된 뒤의 다시 합성도 게시된 기본 배열을 씁니다.
+  - 그렇게 같은 배열을 쓰는 필드가 교체되면 그 배열은 기본 배열로 한 번만 예비에 돌아오고, 다음 필드가 기본으로 읽는 배열은 최종 예비에 들어가지 않습니다(`FlowFieldSpareArrays.KeepFinal`). 그래서 한 배열이 기본과 최종으로 두 번 쓰이는 일이 없습니다.
   - Surface 게시는 전체 commit이면 모든 칸을 쓰고, 부분 commit이면 게시 필드를 먼저 통째로 복사합니다.
 
 ## 추가 Goal
@@ -621,7 +622,7 @@ Manager의 Obstacle Clearance, Max Slope, Max Step Height가 `Default` 유형입
 | `Obstacles` | 등록·해제·파괴·순간이동, 불확실 영역, 미등록 장애물 sweep, 격자 왕복, 한 번의 조회 상한(4,096)을 넘는 Surface2D 장애물 수(평평한 지면에서 한 번, 높낮이가 다른 지면에서 두 번 나눔, 한 칸의 조회가 상한에 닿으면 그 칸을 밝힌 Fault) |
 | `World` | World 영역: lattice·겹침·경계 칸 쌍, seed 탐색(Goal 칸 seed는 추가 Goal과 같은 필드, 여러 seed는 다중 출발 탐색과 같은 걸음 수), 닿는 두 영역과 하나의 Manager가 같은 걸음 수(두 모드), 경계를 넘는 이동 주체와 경계 너머 알림의 정지, 영역 밖 Goal, 장면 스트리밍, 공유 등록, StaticBaked 영역의 World Goal, 영역 Manager의 World Goal 변경 거부, 길이 끊긴 영역(두 모드)과 경계가 막힌 영역은 Manager 하나처럼 모든 칸이 멈추는 필드를 갖다가 길이 열리면 다시 빌드, 칸 없는 seed가 오면 그 앞에 시작한 빌드는 게시하지 않음, Goal이 옮겨도 멈추는 필드는 다시 빌드하지 않음, 같은 탐색의 옛 seed로 빌드된 필드가 epoch를 받는 갱신은 퍼지는 중, 닿을 수 있는 영역은 다른 영역이 나가도 매 프레임 필드 유지, 꺼진 영역의 나감(World Goal과 공유 등록을 돌려주고 켜면 다시 받음), 꺼진 채 Init한 Manager는 켜질 때 들어감, 같은 칸 안의 Goal 이동은 epoch 없음, 영역이 있는 동안 lattice 편집 되돌림, 끝난 수명의 등록 실패 기록 정리, World Bake(Goal 영역을 내린 뒤 이웃이 Goal 영역을 불러왔을 때와 같은 걸음 수를 가짐, Bake에 없는 영역과 Bake가 없을 때의 직선 추정, Bake 거부, Bake에 없는 영역 경고) |
 | `Agents` | Agent 유형: Manager 설정과 같은 유형은 같은 필드, 넓은 유형은 기본 유형의 막힘을 포함하고 연결을 넘지 않음, 장애물·Goal·Modifier·켜고 끄기가 모든 유형에 닿음(핸들러가 낸 입력, 핸들러보다 먼저 닿는 기본 Goal과 셀 다시 생성 포함), 유형의 잘못된 값과 개수 변경의 Fault, 재시도가 되돌리는 놓친 장애물과 Modifier(Fault 중 바뀐 Priority 포함), 옛 세션의 유형, StaticBaked 거부 |
-| `Modifiers`, `SpaceMode` | 빌드 중 Modifier 파괴, Priority, Space Mode 편집, Fault와 재시도, scheduler 등록 |
+| `Modifiers`, `SpaceMode` | 빌드 중 Modifier 파괴, Priority, Space Mode 편집, Fault와 재시도, scheduler 등록, Volume3D에서 Modifier 등록·변경·해제와 Goal·영역 알림·다시 빌드를 섞은 storm 뒤의 필드가 새로 만든 필드와 같은지(seed 고정) |
 | `Goal`, `EditorBake` | `FlowFieldGoalTarget`, Goal 반경, 추가 Goal(기본 Goal 자리에서 같은 필드, 입력 storm 뒤 fresh와 같고 게시된 필드가 바뀌지 않음, 가장 가까운 Goal, 핸들, 움직이는 기본 Goal·Group Goal과 번갈아 빌드, 빌드 중 Modifier 등록, 기본 Goal이 먼저 게시한 막힘, 빌드 중 옮긴 Manager에서 다시 빌드, Manager API와 StaticBaked 거부), Editor 미리보기와 Volume 표시, Bake 거부·대상·복제·다시 Bake |
 
 - **기록값:** 기대값을 규칙으로 정할 수 없는 시나리오(셀 개수 등)는 테스트를 만든 코드가 낸 값을 `FlowFieldRecorded`로 고정합니다. 값이 바뀌면 의도한 변화인지 확인한 뒤 갱신합니다.
@@ -641,7 +642,7 @@ Manager의 Obstacle Clearance, Max Slope, Max Step Height가 `Default` 유형입
 - **상황:** 첫 측정 전에 한 번 빌드해 초기화를 뺍니다. 그다음 Goal 이동(두 모서리를 번갈아), 등록 장애물 이동(6 m씩 왕복 후 `NotifyDynamicObstacleMoved`), Surface2D의 바닥 형상 변경(지면 Layer의 높은 판을 켜고 끈 뒤 `NotifyCellsDirty`)을 5회씩, 첫 빌드(`Release` 뒤 `Init`)를 3회 잽니다.
 - **값:** 반영까지의 프레임은 `IsReady && !IsRebuilding`이 될 때까지 진행한 횟수이고, 지연은 프레임마다 16.7 ms와 진행 시간 중 긴 쪽을 더한 값입니다. 메인 스레드 시간은 `PumpAll` 시간의 합이고, 가장 긴 프레임은 반복마다 가장 긴 진행 한 번입니다. 반복의 중앙값을 남기고, 가장 긴 프레임은 반복 중 최댓값도 남깁니다.
 - **조회:** 격자 안 무작위 위치 200,000곳에서 `TrySample` 시간을 잽니다. 그다음 무작위 위치의 1 m 영역 알림을 8개, 64개로 늘려 다시 잽니다. 겹친 알림은 합쳐지므로 실제 불확실 영역 수도 남깁니다. 호출 동안 늘어난 관리 힙(그사이 GC가 없을 때)을 할당량으로 남깁니다.
-- **메모리:** 장애물을 만든 뒤 `GC.GetTotalMemory(true)`를 재고, Goal 이동과 장애물 이동을 마친 뒤 다시 잰 차이입니다. 게시 필드, 예비 배열, 작업 공간을 포함합니다.
+- **메모리:** 장애물을 만든 뒤 `GC.GetTotalMemory(true)`를 재고, Goal 이동과 장애물 이동을 마친 뒤 다시 잰 차이입니다. 게시 필드, 예비 배열, 작업 공간을 포함합니다. 추가 Goal 하나는 `Shared` Goal을 더해 빌드하고 한 번 옮긴 뒤 늘어난 양, Agent 유형 하나는 기본 유형만으로 새로 `Init`해 빌드한 상태와, 유형 하나(Clearance 0.5, 나머지는 Manager와 같음)를 더해 새로 `Init`하고 그 유형이 준비된 상태의 차이입니다. 둘 다 새 빌드라 예비 배열이 없습니다.
 - **결과:** `Library/FlowFieldBenchmarks/scale.json`과 Console. 측정 시각, Unity 버전, CPU, Burst 안전 검사 여부, 조건 문구를 함께 남깁니다.
 
 ## UML 갱신
