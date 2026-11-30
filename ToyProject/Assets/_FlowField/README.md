@@ -10,7 +10,7 @@
 | --- | --- |
 | 개발 | 유원석 (You Won Sock) · [GitHub](https://github.com/youwonsock) · qazwsx233434@gmail.com |
 | 환경 | Unity 2023.2.20f1, C#, Burst Job (샘플 표시는 URP 16.0.6, UGUI) |
-| 예제 | `Samples/Scenes/FlowFieldSample.unity` (Surface2D, 물리 에이전트 1,000개), `FlowFieldVolume3DTest.unity` (Volume3D) |
+| 예제 | `Samples/Scenes/FlowFieldSample.unity` (Surface2D, 물리 에이전트 1,000개), `FlowFieldVolume3DSample.unity` (Volume3D) |
 | 규모 | Surface2D 최대 10만 칸, Volume3D 최대 100만 칸 |
 | 테스트 | Editor 회귀 테스트 279개, 약 24분 (`Dev/Tests`), 규모 측정 약 2분 |
 | 문서 | 설정·API·실패 규칙과 구현 세부는 [TechnicalNotes.md](Docs/TechnicalNotes.md) |
@@ -163,7 +163,7 @@
 
 ## 시작하기
 
-1. `Samples/Scenes/FlowFieldSample.unity`(Surface2D) 또는 `FlowFieldVolume3DTest.unity`(Volume3D)를 Play합니다. 조작법은 화면에 나옵니다. macOS 입력 소스가 한글이면 샘플의 글자 키가 동작하지 않습니다.
+1. `Samples/Scenes/FlowFieldSample.unity`(Surface2D) 또는 `FlowFieldVolume3DSample.unity`(Volume3D)를 Play합니다. 조작법은 화면에 나옵니다. macOS 입력 소스가 한글이면 샘플의 글자 키가 동작하지 않습니다.
 2. 새 씬에서는 GameObject에 `FlowFieldManager`를 붙이고 Space Mode, Bake Bounds Local, Cell Size, Ground Layer(Surface2D), 장애물 Layer를 정합니다. Manager는 회전 없이 단위 Scale로 둡니다.
 3. Play Mode에서는 `Awake`가 스스로 `Init()`합니다. 설정이 잘못되면 Inspector가 미리 보여 준 것과 같은 문구로 `InvalidOperationException`을 던집니다.
 4. 움직이는 장애물에는 `FlowFieldDynamicObstacle`, 움직이는 Goal에는 `FlowFieldGoalTarget`을 붙입니다. 알리지 않은 변화는 반영되지 않습니다.

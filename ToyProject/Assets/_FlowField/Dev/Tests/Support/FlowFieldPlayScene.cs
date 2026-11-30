@@ -19,7 +19,7 @@ namespace Common.FlowField.Tests
     internal static class FlowFieldPlayScene
     {
         internal const string SampleScene = "Assets/_FlowField/Samples/Scenes/FlowFieldSample.unity";
-        internal const string VolumeScene = "Assets/_FlowField/Samples/Scenes/FlowFieldVolume3DTest.unity";
+        internal const string VolumeScene = "Assets/_FlowField/Samples/Scenes/FlowFieldVolume3DSample.unity";
 
         // Ready after this long, then still Ready: the build has settled.
         private const float SettleSeconds = 3f;

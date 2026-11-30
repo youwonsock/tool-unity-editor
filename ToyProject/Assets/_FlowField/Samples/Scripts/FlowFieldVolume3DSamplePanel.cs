@@ -9,7 +9,7 @@ namespace Common.FlowField.Samples
     /// controller still owns agent creation and FixedUpdate simulation.
     /// </summary>
     [DefaultExecutionOrder(20)]
-    public sealed class FlowFieldVolume3DTestSceneController : MonoBehaviour
+    public sealed class FlowFieldVolume3DSamplePanel : MonoBehaviour
     {
         [Header("Serialized References")]
         [SerializeField] private FlowFieldManager _manager;
@@ -24,7 +24,7 @@ namespace Common.FlowField.Samples
 
         private bool _dynamicGateRegistered;
         private bool _goalCleared;
-        private string _lastAction = "Starting Volume3D test scene...";
+        private string _lastAction = "Starting the Volume3D sample...";
         private Exception _lastException;
         private int _probeStatusFrame = -1;
         private string _probeStatus = "Probe: waiting for the first frame.";
@@ -110,7 +110,7 @@ namespace Common.FlowField.Samples
             const float height = 270f;
             GUI.Box(new Rect(16f, 16f, width, height), GUIContent.none);
             GUILayout.BeginArea(new Rect(30f, 28f, width - 28f, height - 24f));
-            GUILayout.Label("FlowField Volume3D Test");
+            GUILayout.Label("FlowField Volume3D Sample");
             GUILayout.Label("Space: next Goal   O: DynamicGate   R: rebuild/reload   G: clear Goal   F: focus camera");
 
             string gridStatus = _manager.TryGetFieldInfo(out FlowFieldFieldInfo fieldInfo)
@@ -192,21 +192,21 @@ namespace Common.FlowField.Samples
         {
             if (_manager == null || _sampleController == null || _goalMarker == null)
                 throw new InvalidOperationException(
-                    "Volume3D test scene requires a FlowFieldManager, FlowFieldVolume3DSampleController and GoalMarker.");
+                    "Volume3D sample requires a FlowFieldManager, FlowFieldVolume3DSampleController and GoalMarker.");
             if (_manager.SpaceMode != FlowFieldSpaceMode.Volume3D)
-                throw new InvalidOperationException("Volume3D test scene Manager must use Volume3D mode.");
+                throw new InvalidOperationException("Volume3D sample Manager must use Volume3D mode.");
             if (!_manager.IsInitialized)
-                throw new InvalidOperationException("Volume3D test scene Manager must initialize before the test driver.");
+                throw new InvalidOperationException("Volume3D sample Manager must initialize before the sample panel.");
             if (_freeCamera == null)
-                throw new InvalidOperationException("Volume3D test scene requires a FlowFieldFreeCamera reference.");
+                throw new InvalidOperationException("Volume3D sample requires a FlowFieldFreeCamera reference.");
             if (_manager.IsFaulted)
                 throw new InvalidOperationException(
-                    "Volume3D test scene Manager initialization failed.",
+                    "Volume3D sample Manager initialization failed.",
                     new InvalidOperationException(_manager.LastError));
             if (_sampleController.AgentCount != 64)
-                throw new InvalidOperationException("Volume3D test scene requires exactly 64 spawned agents.");
+                throw new InvalidOperationException("Volume3D sample requires exactly 64 spawned agents.");
             if (_dynamicGate == null || _dynamicGateObject == null || _dynamicGate.gameObject != _dynamicGateObject)
-                throw new InvalidOperationException("Volume3D test scene requires a DynamicGate object and collider reference.");
+                throw new InvalidOperationException("Volume3D sample requires a DynamicGate object and collider reference.");
             if (!(_dynamicGate is BoxCollider) || _dynamicGate.isTrigger)
                 throw new InvalidOperationException("DynamicGate must use a non-trigger BoxCollider.");
 
