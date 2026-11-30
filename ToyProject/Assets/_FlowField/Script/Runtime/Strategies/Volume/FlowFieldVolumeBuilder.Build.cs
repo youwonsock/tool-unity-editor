@@ -153,7 +153,8 @@ namespace Common.FlowField
             // below, the obstacle queries or the bake copy, every other array
             // by the static bake copy or the solve jobs, which write each cell
             // (Escape clears all before its search), and the final field by
-            // the Modifier stage's full copy of the base field.
+            // the Modifier stage's full copy of the base field. With no
+            // Modifier the final field is the base arrays themselves.
             switch (build.AllocationStage)
             {
                 case FlowFieldVolumeAllocation.Blocked:
@@ -166,8 +167,18 @@ namespace Common.FlowField
                 case FlowFieldVolumeAllocation.Next: build.Next = FlowFieldSpareArrays.Take(ref build.Spares.Next, build.Count); break;
                 case FlowFieldVolumeAllocation.Directions: build.Directions = FlowFieldSpareArrays.Take(ref build.Spares.Directions, build.Count); break;
                 case FlowFieldVolumeAllocation.Speeds: build.Speeds = FlowFieldSpareArrays.Take(ref build.Spares.Speeds, build.Count); break;
-                case FlowFieldVolumeAllocation.FinalDirections: build.FinalDirections = FlowFieldSpareArrays.Take(ref build.Spares.FinalDirections, build.Count); break;
-                case FlowFieldVolumeAllocation.FinalSpeeds: build.FinalSpeeds = FlowFieldSpareArrays.Take(ref build.Spares.FinalSpeeds, build.Count); break;
+                // With no Modifier the final field is the base field, so it
+                // shares the base arrays instead of holding a copy.
+                case FlowFieldVolumeAllocation.FinalDirections:
+                    build.FinalDirections = build.Modifiers.Length == 0
+                        ? build.Directions
+                        : FlowFieldSpareArrays.Take(ref build.Spares.FinalDirections, build.Count);
+                    break;
+                case FlowFieldVolumeAllocation.FinalSpeeds:
+                    build.FinalSpeeds = build.Modifiers.Length == 0
+                        ? build.Speeds
+                        : FlowFieldSpareArrays.Take(ref build.Spares.FinalSpeeds, build.Count);
+                    break;
                 case FlowFieldVolumeAllocation.EscapeDirections: build.EscapeDirections ??= FlowFieldSpareArrays.Take(ref build.Spares.EscapeDirections, build.Count); break;
                 // A StaticBaked build loads its navigation and never searches.
                 case FlowFieldVolumeAllocation.Costs:
@@ -256,7 +267,8 @@ namespace Common.FlowField
             {
                 // Copied in steps like the other array stages: 16 MB at a
                 // million cells. Every way into this stage starts the cursor at 0.
-                if (build.Cursor < build.Count)
+                // A final field that shares the base arrays has nothing to copy.
+                if (build.Cursor < build.Count && !ReferenceEquals(build.FinalDirections, build.Directions))
                 {
                     int copied = Math.Min(ArrayElementsPerStep, build.Count - build.Cursor);
                     Array.Copy(build.Directions, build.Cursor, build.FinalDirections, build.Cursor, copied);
@@ -485,12 +497,18 @@ namespace Common.FlowField
             // A recompose queries no obstacles, so it resolves no safety region.
             if (recompose)
             {
+                // Without a Modifier the final field is the published base field.
+                bool noModifiers = modifierSnapshots.Length == 0;
                 _build = new BuildContext(
                     this,
                     _fields.Committed,
                     modifierSnapshots,
-                    FlowFieldSpareArrays.Take(ref _fields.Spares.FinalDirections, request.Grid.CellCount),
-                    FlowFieldSpareArrays.Take(ref _fields.Spares.FinalSpeeds, request.Grid.CellCount));
+                    noModifiers
+                        ? _fields.Committed.Goal.BaseDirections
+                        : FlowFieldSpareArrays.Take(ref _fields.Spares.FinalDirections, request.Grid.CellCount),
+                    noModifiers
+                        ? _fields.Committed.Goal.BaseSpeeds
+                        : FlowFieldSpareArrays.Take(ref _fields.Spares.FinalSpeeds, request.Grid.CellCount));
                 _build.Spares = _fields.Spares;
             }
             else

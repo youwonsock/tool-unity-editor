@@ -191,7 +191,9 @@ namespace Common.FlowField
 
         /// <summary>
         /// Composes the published navigation with new Modifier snapshots. The
-        /// published arrays are shared read-only; only the final field is new.
+        /// published arrays are shared read-only; only the final field is new,
+        /// unless there is no Modifier and the final field is the published
+        /// base arrays.
         /// </summary>
         internal FlowFieldVolumeBuildContext(
             FlowFieldVolumeBuilder owner,
