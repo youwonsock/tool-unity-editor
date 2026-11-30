@@ -108,7 +108,7 @@ flowchart LR
 - `AssetFileTransaction`의 규칙은 쓰는 곳마다 다릅니다.
   - Mesh 명령은 경로·이름 검증, 출력 자리 검사, 폴더 생성과 실패 시 정리, Play Mode 전환 중 거부(`RequireStablePlayMode`)를 씁니다.
   - Physics Recorder는 여기에 GUID를 유지하는 `CreateOrReplace`와 파일 복원 `Execute`를 더 씁니다.
-  - 샘플 빌더는 Edit Mode 확인(`RequireEditMode`)과 `Execute`를 씁니다.
+  - 샘플 빌더는 `Execute`를 쓰고, Edit Mode에서만 실행한다는 확인은 빌더가 직접 합니다.
 - 출력 자리 검사(`ValidateOutputTarget`)는 폴더, 인식할 수 없는 파일, 다른 타입의 에셋이 있으면 덮어쓰기 설정과 관계없이 거부합니다. 같은 타입의 에셋은 덮어쓰기를 허용한 경우에만 교체합니다.
 - `MeshAssetTransaction.Save`는 Mesh를 저장한 뒤 저장된 Mesh를 `apply` 콜백에 넘깁니다. 콜백은 트랜잭션의 최종 저장 완료 전에 실행되며, 실패하면 Mesh 에셋을 복원합니다.
   - `CombineAndSaveMeshes`는 이 콜백에서 씬 출력을 만들고, `_createSceneOutput`을 끄면 콜백을 넘기지 않습니다. `BakeBackfaces`는 이 콜백에서 MeshFilter의 Mesh를 바꿉니다.
@@ -136,7 +136,7 @@ flowchart LR
 | MeshOptimization.Editor | `BakedMeshOutput` | Baker의 씬 쪽과 기록: 베이크 원본 선택, 출력 자리 검사와 공유된 출력 거부(`RequireWritable`), Mesh 교체와 원본·소유 출력 기록(`Apply`), `Restore`. `MeshSceneEdit`를 거쳐 바꿈 |
 | MeshOptimization.Editor | `PlayModeMeshGuard` | Play Mode를 시작할 때 로드된 씬의 파일이 참조하는 `.asset`과 MeshFilter가 보여 주던 `.asset` Mesh 경로(Edit Mode 결과)를 기록하고, Play Mode 동안 어느 저장이든 그 경로에 쓰는 것을 거부. Play Mode 중에 로드한 씬은 다음 명령 때 기록. 기록은 `SessionState`에 두어 Play Mode 중 도메인 리로드에도 유지하고, Play Mode가 끝나면 비움 |
 | MeshOptimization.Editor | `MeshSceneEdit` | 씬 변경 방식을 Editor 모드로 한 곳에서 정함. Edit Mode는 Undo와 Prefab 오버라이드 기록과 명령 끝의 최종 상태 기록(`RecordFinalState`), Play Mode는 기록 없이 바꾼 값을 들고 있다가 실패하면 직접 되돌리고 성공하면 숨겨 둔 이전 결과를 지움 |
-| OptimizeTool.Editor | `AssetFileTransaction` | 공용 출력 규칙: Edit Mode 확인, Play Mode 전환 중 거부, `Assets/` 아래 경로·이름 검증(`ValidateAssetPath`, 같은 에셋을 두 번 적은 목록을 거부하는 `ValidateAssetPaths`), 출력 자리 검사(`ValidateOutputTarget`), 폴더 생성과 실패 시 빈 폴더 정리(`EnsureFolder`·`RemoveEmptyFolders`), GUID를 유지하는 `CreateOrReplace`, 선언한 파일의 백업과 실패 시 복원(`Execute`) |
+| OptimizeTool.Editor | `AssetFileTransaction` | 공용 출력 규칙: Play Mode 전환 중 거부, `Assets/` 아래 경로·이름 검증(`ValidateAssetPath`, 같은 에셋을 두 번 적은 목록을 거부하는 `ValidateAssetPaths`), 출력 자리 검사(`ValidateOutputTarget`), 폴더 생성과 실패 시 빈 폴더 정리(`EnsureFolder`·`RemoveEmptyFolders`), GUID를 유지하는 `CreateOrReplace`, 선언한 파일의 백업과 실패 시 복원(`Execute`) |
 | PhysicsRecording | `PhysicsRecorder` / `PhysicsTakeSettings` / `PhysicsRecordingResult` | take 시작·종료·취소, 설정 스냅샷과 경로, fixed time 기준, 표본 간격, 녹화 중 생긴 Rigidbody 추가, 저장 직전 계층 검증, 결과 게시 |
 | PhysicsRecording | `PhysicsClipFormat` / `PhysicsRecordingMetrics` | 저장 형식(Legacy Prefab, Generic 클립)과 저장된 take의 프레임·track·키 수, 생략한 track 수, 최대 오차 |
 | PhysicsRecording | `PhysicsTake` | 기록한 스텝의 track별 원본 관찰값, 표본 사이에 들고 있는 마지막 스텝, 녹화 중 추가된 track, track마다 시작 활성 상태와 켜고 끈 스텝, 회전 부호 연속성, 요청한 종료 시각의 보간. Reference에는 frame-major로 씀 |

@@ -20,7 +20,8 @@ namespace Common.OptimizeTool.Samples.Editor
 
         public static void BuildShowcaseAssets(string prefabPath, string outputFolder)
         {
-            AssetFileTransaction.RequireEditMode();
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("Run this in Edit Mode.");
             outputFolder = AssetFileTransaction.ValidateFolder(outputFolder);
             GameObject root = PrefabUtility.LoadPrefabContents(prefabPath);
             var results = new List<MeshBuildResult>();

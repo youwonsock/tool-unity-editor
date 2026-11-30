@@ -30,7 +30,8 @@ namespace Common.OptimizeTool.Benchmark.Editor
 
         public static void BuildAt(string scenePath, string folder, int[] sides, int faceSubdivisions = 1)
         {
-            AssetFileTransaction.RequireEditMode();
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("Run this in Edit Mode.");
             folder = AssetFileTransaction.ValidateFolder(folder);
             if (SceneManager.GetSceneByPath(scenePath).isLoaded)
                 throw new InvalidOperationException("Close the scale benchmark scene before rebuilding it.");
