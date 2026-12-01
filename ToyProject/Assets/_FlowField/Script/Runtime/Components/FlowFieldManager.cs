@@ -65,7 +65,7 @@ namespace Common.FlowField
         // is replaced only when Init runs in the other mode. The other types'
         // sessions follow it (.Agents).
         private FlowFieldSession _session;
-        // The current session, active or not, for the Editor-only tests.
+        // The Default type's session, active or not. The world reads its Modifiers.
         internal FlowFieldSession Session => _session;
         private bool _hasExplicitGoal;
         private Vector3 _explicitGoalWorld;

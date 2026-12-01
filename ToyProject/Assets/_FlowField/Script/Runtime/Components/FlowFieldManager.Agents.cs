@@ -31,9 +31,6 @@ namespace Common.FlowField
 
         private FlowFieldAgentTypeSettings[] AgentTypeSettings => _agentTypes ?? Array.Empty<FlowFieldAgentTypeSettings>();
 
-        // The session of an additional type, for the Editor-only tests.
-        internal FlowFieldSession AgentSession(int index) => _agentSessions[index];
-
         // Every session of this Manager, the Default type's first, for a world.
         internal int WorldSessionCount => _session == null ? 0 : 1 + _agentSessions.Length;
 
