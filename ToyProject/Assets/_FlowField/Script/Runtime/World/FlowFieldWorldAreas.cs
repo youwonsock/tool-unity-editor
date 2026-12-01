@@ -120,16 +120,6 @@ namespace Common.FlowField
             return x == 0 || x == Grid.Width - 1 || z == 0 || z == Grid.Depth - 1
                 || IsVolume && (y == 0 || y == Grid.Height - 1);
         }
-
-        internal FlowFieldWorldBorder BorderWith(FlowFieldWorldArea other)
-        {
-            for (int i = 0; i < Borders.Count; i++)
-            {
-                if (ReferenceEquals(Borders[i].Other, other))
-                    return Borders[i];
-            }
-            return null;
-        }
     }
 
     /// <summary>
