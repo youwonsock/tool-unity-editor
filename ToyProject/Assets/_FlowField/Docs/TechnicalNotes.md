@@ -28,6 +28,7 @@
 - 버린 결과 뒤에 남은 입력이 있으면 Ready로 돌아가지 않고 Building을 유지합니다.
 - Surface 풀이 완료 콜백은 자기 빌드를 붙잡고, 그 빌드가 아직 풀이를 기다릴 때만 진행합니다. 콜백은 `Poll` 안, 곧 그 빌드의 `Step` 안에서만 옵니다.
 - 조회: `TrySample`과 `TryClampPositionToGrid`는 예외 없이 상태를 돌려주는 `TrySampleStatus`·`TryClampStatus`를 쓰고, 예외를 던지는 쪽은 그 상태를 `FlowFieldFailures`의 예외로 바꿉니다.
+- 묶음 조회(`TrySampleMany`, `TrySampleGoalMany`)는 준비 확인, 최신 칸 받기(`TryCapture`), cell view 만들기, World Goal의 이웃 영역 view 모으기를 묶음에 한 번 하고, 위치마다는 한 번 조회와 같은 `FlowFieldSampler`의 읽기를 그대로 부릅니다. 그래서 위치마다의 결과가 비트까지 같고, 이를 두 모드와 World에서 테스트로 확인합니다.
 - 입력: 장애물 등록부(`FlowFieldObstacleRegistry`), Modifier 등록부(`FlowFieldModifierRegistry`), 불확실 영역(`FlowFieldSafety`)을 Session이 가집니다. 장애물 변화가 닿는 범위는 Bounds를 셀 크기 + Obstacle Clearance만큼 넓힌 곳이고(`FlowFieldObstacleReach`), 이전·현재 Bounds 어느 쪽도 그렇게 넓혀 격자에 닿지 않는 변화는 건너뜁니다.
 - Builder는 Session을 참조하지 않습니다. 등록부와 불확실 영역의 읽기 view, 추가 Goal 집합(`FlowFieldGoalSet`), sweep 여부, 사용자 코드 경계만 담은 `IFlowFieldBuildHost`를 받고, Session 안의 `BuildHost`가 매번 Session의 상태로 넘깁니다.
 - Bake 세션은 `CreateSurfaceBake`·`CreateVolumeBake`가 만들고 Builder를 함께 돌려줍니다. Bake는 그 Builder에서 내보내기(`TryExportBakeData`)와 진행률만 읽고, 준비한 요청은 `SubmitPrepared`로 `SubmitConfig`와 같은 입력 규칙(불확실 영역, Building 전환, 상태 알림)을 거칩니다.
@@ -264,7 +265,7 @@
 - Modifier만 바뀌면 게시된 내비게이션에 다시 합성합니다. 첫 빌드 중 바뀐 Modifier도 그 빌드가 게시된 뒤 합성만 다시 합니다.
 - 장애물 입력과 불확실 영역이 그대로인 빌드(Goal이나 Default Direction 변경)는 장애물 결과와 Topology를 재사용합니다. 그래서 Play 중 Inspector에서 Default Direction이나 Goal Influence Radius를 바꾸면 장애물을 다시 조회하지 않습니다. Obstacle Layer·Clearance, Sweep Unregistered, Grid를 바꾸면 다시 조회합니다.
 - 장애물 결과를 재사용하는 빌드는 이전 필드의 주체 층을 그대로 게시합니다. Modifier만 다시 합성하는 빌드도 주체 층을 그대로 쓰고, 기본 배열을 공유하는 새 Goal 층을 만듭니다. Volume3D의 Topology는 모든 열린 칸을 이으므로 지면 Topology는 Goal 층의 Topology와 같은 배열입니다.
-- Goal이 같은 셀 안에서 움직이면 빌드하지 않습니다. Goal을 지우면 진행 중인 빌드를 버립니다.
+- Goal이 같은 셀 안에서 움직이면 빌드하지 않습니다. Goal을 지우면 진행 중인 빌드를 버립니다. 버린 빌드가 예비에서 가져간 배열은 돌려받지 않으므로 뒤따르는 빌드가 새로 할당합니다. 빌드의 배열 일부는 게시 배열과 같은 배열이라(장애물 결과 재사용, Modifier 재합성, Modifier 없는 최종 배열), 돌려받으려면 빌드가 직접 가져간 배열만 가려야 합니다. 드문 경우라 그대로 두었고, 규모 측정의 "Goal cleared during its build" 항목이 그 비용을 잽니다.
 - 등록하지 않은 Collider는 `RequestRebuild()`나 `NotifyCellsDirty()`의 전체 조회, 또는 `NotifyObstacleRegionDirty()`와 sweep이 알린 영역의 조회에서 반영됩니다. `BakedBase`의 `RequestRebuild()`는 Bake를 다시 읽고 바뀐 영역만 다시 조회하므로(sweep이 돌면 모든 셀), 그 밖의 자리는 영역 알림이나 sweep으로 반영합니다.
 - 교체된 게시 배열은 다음 빌드에 다시 씁니다(`FlowFieldSpareArrays.Take`, Surface 게시도 같습니다). 가져온 배열은 지우지 않습니다. 빌드가 모든 칸을 읽기 전에 쓰기 때문입니다.
   - Volume의 막힘은 게시 막힘이나 Bake 복사, 또는 전체 조회가 채우고, 나머지는 Static Bake 복사나 풀이 Job이 모든 칸에 씁니다(탈출 Job은 먼저 전부 0으로 씁니다).

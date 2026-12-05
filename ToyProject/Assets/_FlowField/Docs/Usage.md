@@ -71,6 +71,7 @@ Inspector는 그룹마다 제목을 달고, 지금 Space Mode가 읽지 않는 �
 | 상황 | 호출 |
 | --- | --- |
 | 결과 읽기 | `TrySample(position, out sample)`. `sample`은 `Direction`, `SpeedMultiplier`, `SurfaceNormal`, `HasSurface`, `HasCell`을 줍니다. 예외로 받으려면 `Sample()`. 상태는 `State`, `IsReady`, `IsRebuilding`, `IsFaulted`, `LastError`, `TryGetFieldInfo()`로 봅니다 |
+| 여러 위치 읽기 | `TrySampleMany(positions, samples, sampled)`(`IFlowFieldBatchProvider`, `FlowFieldManager`가 구현). `samples[i]`와 `sampled[i]`가 `positions[i]`의 `TrySample` 결과와 반환값이고, 돌려주는 값은 읽힌 위치 수입니다. 추가 Goal 핸들, Agent 유형, 둘 다 받는 overload가 있고, World Goal은 `world.TrySampleMany(positions, handle, samples, sampled)`입니다. `IFlowFieldProvider`만 가진 호출자는 같은 이름의 확장 메서드(`FlowFieldProviderExtensions`)를 씁니다 |
 | 결과 변화 알림 | `FieldChanged`, `StateChanged`. `FieldChanged`와 `Revision`은 게시 내용(추가 Goal과 추가 Agent 유형 포함)이 실제로 바뀔 때만 바뀌고, Space Mode를 바꿔도 `Revision`은 이어서 셉니다. 핸들러 안에서 모든 명령을 쓸 수 있습니다 |
 | Goal 변경 | `SetGoal(FlowFieldGoalRequest.Position(position, radius))` 또는 `FlowFieldGoalRequest.Target(transform, radius)`, 지우기는 `FlowFieldGoalRequest.None`. 또는 `FlowFieldGoalTarget`. 장애물 결과를 재사용하고, 마지막에 정한 Goal이 쓰입니다 |
 | 추가 Goal | `AddGoal(FlowFieldGoalKind.Shared 또는 Group, FlowFieldGoalRequest.Position(position, radius))`이 돌려준 핸들로 `TrySample(position, handle, out sample)`, `IsGoalReady(handle)`, `SetGoal(handle, request)`, `RemoveGoal(handle)`. `TrySampleNearestShared(position, out sample, out handle)`은 걸음 수가 가장 적은 `Shared` Goal로 답합니다. 기본 Goal과 같은 바닥·장애물·Modifier를 쓰고 기본 Goal 필드 다음에 빌드됩니다. `StaticBaked`는 받지 않습니다. 규칙은 [추가 Goal](TechnicalNotes.md#추가-goal) |
@@ -86,6 +87,7 @@ Inspector는 그룹마다 제목을 달고, 지금 Space Mode가 읽지 않는 �
 | 빌드 예산 | `FlowFieldBuildSettings.BudgetMilliseconds`. 프로젝트 전체가 프레임마다 나눠 쓰는 메인 스레드 시간(기본 2ms)이고, Play 세션이 시작할 때 기본값으로 돌아갑니다. 0 이하·NaN·무한대는 `ArgumentOutOfRangeException` |
 | Bake Asset 형식 | `asset.HasCurrentFormat`. 지원 형식은 `FlowFieldSurfaceBakeData.SupportedFormatVersion`, `FlowFieldVolumeBakeData.SupportedFormatVersion` |
 
+- **여러 위치 읽기:** `TrySampleMany`는 위치마다 `TrySample`과 비트까지 같은 결과를 주고, 어떤 상태에서도 위치나 상태 때문에 예외를 던지지 않으며 할당하지 않습니다. 읽히지 않은 위치(초기화 전·Fault·결과 없음·격자 밖·잘못된 좌표, 이 Manager의 것이 아닌 핸들이나 유형)는 `sampled[i]`가 false이고 `samples[i]`가 `FlowFieldSample.Stopped`입니다. `samples`나 `sampled`가 `positions`보다 짧으면 상태와 상관없이 `ArgumentException`입니다. World의 묶음 조회는 같은 영역에 든 위치가 이어져 있을 때 그 구간을 한 번에 읽으므로, 이동 주체를 영역 순서로 두면 가장 쌉니다.
 - **알리기:** 기본으로 FlowField는 씬을 폴링하지 않습니다. 변경은 위 API와 FlowField 컴포넌트의 통지로만 들어옵니다. 알린 그 프레임부터 영향 영역(Bounds를 셀 크기와 Clearance만큼 넓힌 곳)은 새 결과가 게시될 때까지 속도 0입니다. 격자에 닿지 않는 변경은 다시 빌드하지 않고 등록만 유지합니다. Auto Sync Transforms가 꺼져 있어도 Transform을 옮긴 프레임에 알리면 됩니다.
 - **Sweep Unregistered:** 켜면 Session이 Sweep Interval마다 Obstacle Layer를 조회해, 등록하지 않은 Collider가 생기거나 움직이거나 사라진 영역을 `NotifyObstacleRegionDirty()`처럼 다시 빌드합니다. 조회마다 Bounds 전체의 `OverlapBox`와 `Physics.SyncTransforms` 비용이 듭니다. Bake와 Edit Mode 미리보기는 sweep하지 않습니다.
 - **sweep 켜고 끄기:** Surface2D는 장애물 전체를 다시 scan하고(그동안 필드 전체가 속도 0), Volume3D는 지금 필드를 그대로 쓰면서 다음 빌드에서 모든 셀을 다시 조회합니다. Collider가 65,536개에 이르면 경고를 남기고, sweep 설정(켜기, 조회 범위, Layer)이 바뀌거나 Release할 때까지 그 세션의 sweep을 멈춥니다.
