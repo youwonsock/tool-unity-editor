@@ -10,9 +10,9 @@
 | --- | --- |
 | 개발 | 유원석 (You Won Sock) · [GitHub](https://github.com/youwonsock) · qazwsx233434@gmail.com |
 | 환경 | Unity 2023.2.20f1, C#, Burst Job (샘플 표시는 URP 16.0.6, UGUI) |
-| 예제 | `Samples/Scenes/FlowFieldSample.unity` (Surface2D, 물리 에이전트 1,000개), `FlowFieldVolume3DSample.unity` (Volume3D) |
+| 예제 | `Samples/Scenes/FlowFieldSample.unity` (Surface2D, 물리 에이전트 1,000개), `FlowFieldVolume3DSample.unity` (Volume3D), `FlowFieldComponentsSample.unity` (컴포넌트만으로 구성한 가장 작은 예제) |
 | 규모 | Surface2D 최대 10만 칸, Volume3D 최대 100만 칸(설정 검사가 넘는 격자를 거부). 더 넓은 공간은 [World 영역](Docs/TechnicalNotes.md#world-영역)으로 잇습니다 |
-| 테스트 | Editor 회귀 테스트 311개 (`Dev/Tests`)와 규모 측정 |
+| 테스트 | Editor 회귀 테스트 312개 (`Dev/Tests`)와 규모 측정 |
 | 문서 | 설정·Bake·API·실패 규칙은 [Usage.md](Docs/Usage.md), 구현 세부는 [TechnicalNotes.md](Docs/TechnicalNotes.md) |
 | 라이선스 | [MIT](../../../LICENSE) |
 
@@ -30,7 +30,7 @@ Surface2D 에이전트 1,000개가 미로를 지나 위층 Goal로 갑니다. �
 | Surface2D 갱신 | 10만 칸에서 Goal·장애물 이동이 **5프레임(83 ms)** 뒤 반영(다른 실행에서는 9프레임까지), 가장 긴 프레임 2.1 ms. 단, 첫 빌드와 바닥 형상 변경은 **한 프레임 23~27 ms**로 예산을 넘음([한계](#한계)) | 60 fps, 프레임 예산 2 ms |
 | 성능 개선 | 측정으로 찾은 병목을 고쳐 Surface2D 10만 칸의 가장 긴 프레임 **93 ms → 23~27 ms**, 불확실 영역 64개일 때 조회 **37~73 µs → 2 µs 미만**, Modifier가 없을 때 Volume3D 100만 칸 메모리 **112 MB → 81 MB**. 결과는 비트 단위로 같음 | 같은 측정, 아래 [개선 전후](#개선-전후) |
 | 메모리 | Surface2D 칸당 약 190 B(10만 칸 18 MB), Volume3D 칸당 85 B(100만 칸 81 MB, Modifier가 있으면 칸당 32 B 더). 추가 Goal 하나는 칸당 55~175 B, Agent 유형 하나는 47~149 B 더 | 다음 빌드용 예비 배열 포함 |
-| 검증 | 회귀 테스트 311개 통과. 필드 해시, Bake 결과, Burst가 컴파일하기 전 관리 코드로 돈 Job도 같은 비트를 내는지 포함. 측정한 갱신 프레임에서 GC 0번 | Editor |
+| 검증 | 회귀 테스트 312개 통과. 필드 해시, Bake 결과, Burst가 컴파일하기 전 관리 코드로 돈 Job도 같은 비트를 내는지 포함. 측정한 갱신 프레임에서 GC 0번 | Editor |
 
 수치는 Apple M4 Pro, Unity Editor에서 2026-11-30에 쟀습니다. 조건과 전체 표는 아래 [성능](#성능)에 있습니다.
 
@@ -60,8 +60,8 @@ Surface2D 에이전트 1,000개가 미로를 지나 위층 Goal로 갑니다. �
 - `TrySample`은 불확실 영역을 칸마다 표시한 배열로 확인합니다. 새 필드가 게시되어 영역이 줄면, 그 뒤 첫 `TrySample`이 남은 영역의 칸을 다시 표시합니다. 넓은 영역이 남아 있으면 그 호출 한 번이 그 칸 수만큼 걸립니다.
 - 장애물 변화는 그 영역만 Physics로 다시 확인하지만, Goal이나 장애물이 바뀐 빌드의 풀이(BFS)는 격자 전체를 다시 돕니다.
 - 추가 Goal과 Agent 유형마다 필드 한 벌을 더 가지므로 메모리가 그 수에 비례합니다(Surface2D 10만 칸에서 Goal 하나 16 MB, 유형 하나 14 MB).
-- Agent 유형마다 지면 scan과 장애물 조회를 따로 하므로, 유형 하나가 첫 빌드와 바닥 형상 변경에 예산을 넘는 프레임을 한 번 더 만듭니다. Ryzen 7 5800X에서 Surface2D 10만 칸의 첫 빌드는 메인 스레드 합계가 유형 없이 83 ms, 유형 하나를 더하면 174 ms, 둘이면 246 ms였고, 가장 긴 프레임은 62~68 ms로 그대로였습니다. 유형들이 지면 Raycast 결과를 나눠 쓰게 하지는 않았습니다. 지면 scan 전체가 그 프레임의 절반쯤(33 ms)이지만 유형마다 다른 경사·단차 판정이 그 안에 들어 있고, 세션마다 빌드를 시작하는 프레임이 달라 "지면과 장애물을 한 프레임의 Physics로" 규칙을 풀어야 하기 때문입니다.
-- Volume3D에서 빌드 도중 Goal을 지우면 그 빌드가 가져간 배열은 예비로 돌아오지 않아 다음 빌드가 새로 할당합니다(같은 기기의 100만 칸에서 약 29 MB, 메인 스레드 7 ms). 평소의 Goal 이동은 할당이 없습니다.
+- Agent 유형마다 지면 scan과 장애물 조회를 따로 하므로, 유형 하나가 첫 빌드와 바닥 형상 변경에 예산을 넘는 프레임을 한 번 더 만듭니다. Ryzen 7 5800X에서 Surface2D 10만 칸의 첫 빌드는 메인 스레드 합계가 유형 없이 54~83 ms, 유형 하나를 더하면 110~174 ms, 둘이면 168~246 ms였고(따로 잰 두 번의 범위, 한 번 안에서는 유형 수에 비례), 가장 긴 프레임은 한 번 안에서 유형 수와 상관없이 같았습니다(37~43 ms와 62~68 ms). 유형들이 지면 Raycast 결과를 나눠 쓰게 하지는 않았습니다. 지면 scan 전체가 그 프레임의 절반쯤(20~33 ms)이지만 유형마다 다른 경사·단차 판정이 그 안에 들어 있고, 세션마다 빌드를 시작하는 프레임이 달라 "지면과 장애물을 한 프레임의 Physics로" 규칙을 풀어야 하기 때문입니다.
+- Volume3D에서 빌드 도중 Goal을 지우면 그 빌드가 가져간 배열은 예비로 돌아오지 않아 다음 빌드가 새로 할당합니다(같은 기기의 100만 칸에서 약 29 MB, 메인 스레드 약 4 ms. 다섯 번 모두 빌드 도중에 지운 것을 확인한 측정입니다). 평소의 Goal 이동은 할당이 없습니다.
 - World 영역은 Goal이 계속 움직이면 먼 영역이 옛 필드에 머물 수 있고, Goal을 옮긴 직후 잠시 새 위치와 이웃의 옛 필드가 섞입니다. 세부는 TechnicalNotes의 [World 영역](Docs/TechnicalNotes.md#world-영역)에 있습니다.
 
 ## 설계 결정
@@ -180,7 +180,7 @@ Surface2D 에이전트 1,000개가 미로를 지나 위층 Goal로 갑니다. �
 
 ## 시작하기
 
-1. `Samples/Scenes/FlowFieldSample.unity`(Surface2D) 또는 `FlowFieldVolume3DSample.unity`(Volume3D)를 Play합니다. 조작법은 화면에 나옵니다. macOS 입력 소스가 한글이면 샘플의 글자 키가 동작하지 않습니다.
+1. `Samples/Scenes/FlowFieldSample.unity`(Surface2D) 또는 `FlowFieldVolume3DSample.unity`(Volume3D)를 Play합니다. 조작법은 화면에 나옵니다. 코드 없이 컴포넌트만으로 붙이는 방법은 `FlowFieldComponentsSample.unity`에 있습니다. Goal은 `FlowFieldGoalTarget`, 움직이는 문은 `FlowFieldDynamicObstacle`, 느린 구역은 `FlowFieldSpeedModifier`이고, 컨트롤러는 에이전트를 만들고 `TrySampleMany`로 움직이기만 합니다. macOS 입력 소스가 한글이면 샘플의 글자 키가 동작하지 않습니다.
 2. 새 씬에서는 GameObject에 `FlowFieldManager`를 붙이고 Space Mode, Bake Bounds Local, Cell Size, Ground Layer(Surface2D), 장애물 Layer를 정합니다. Manager는 회전 없이 단위 Scale로 둡니다.
 3. Play Mode에서는 `Awake`가 스스로 `Init()`합니다. 설정이 잘못되면 Inspector가 미리 보여 준 것과 같은 문구로 `InvalidOperationException`을 던집니다.
 4. 움직이는 장애물에는 `FlowFieldDynamicObstacle`, 움직이는 Goal에는 `FlowFieldGoalTarget`을 붙입니다. 알리지 않은 변화는 반영되지 않습니다.
@@ -279,7 +279,7 @@ Manager 설정 항목, Bake 절차, API마다의 세부 동작, 상태마다 각
 
 ## 테스트
 
-`Window > General > Test Runner`의 EditMode에서 `Common.FlowField.Tests`를 실행합니다(311개, 약 25분). 시나리오가 샘플 씬을 열고 Play Mode에 직접 들어가므로, Enter Play Mode Options의 도메인·씬 다시 불러오기가 꺼져 있어야 합니다(이 프로젝트의 설정).
+`Window > General > Test Runner`의 EditMode에서 `Common.FlowField.Tests`를 실행합니다(312개, 약 25분). 시나리오가 샘플 씬을 열고 Play Mode에 직접 들어가므로, Enter Play Mode Options의 도메인·씬 다시 불러오기가 꺼져 있어야 합니다(이 프로젝트의 설정).
 
 | 분류 | 확인하는 것 |
 | --- | --- |
