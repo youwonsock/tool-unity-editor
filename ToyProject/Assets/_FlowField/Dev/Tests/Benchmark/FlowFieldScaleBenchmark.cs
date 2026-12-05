@@ -273,9 +273,11 @@ namespace Common.FlowField.Tests
                     var discards = new List<Run>();
                     for (int i = 0; i < Repeats; i++)
                     {
-                        Vector3 goal = i % 2 == 0 ? goalB : goalA;
+                        // The moves above ended on goalB; an equal Goal builds nothing.
+                        Vector3 goal = i % 2 == 0 ? goalA : goalB;
                         manager.SetGoal(FlowFieldGoalRequest.Position(goal));
                         FlowFieldBuildScheduler.PumpAll(FlowFieldBuildSettings.BudgetMilliseconds);
+                        Assert.That(manager.IsRebuilding, Is.True, "No build was running when the Goal was cleared.");
                         manager.SetGoal(FlowFieldGoalRequest.None);
                         manager.SetGoal(FlowFieldGoalRequest.Position(goal));
                         discards.Add(Pump(manager));
@@ -424,19 +426,26 @@ namespace Common.FlowField.Tests
                 fence.layer = obstacleLayer;
             }
             Physics.SyncTransforms();
+            // The same rebuild with the sweep off first, so the difference is the swept scan's.
+            MeasureRebuilds(manager, result, $"Rebuild with the sweep off under {Fences} grid-wide Collider bounds");
             var serialized = new SerializedObject(manager);
             serialized.FindProperty(FlowFieldManager.PropertyNames.Obstacles + ".SweepUnregistered").boolValue = true;
             serialized.ApplyModifiedPropertiesWithoutUndo();
+            MeasureRebuilds(manager, result, $"Rebuild with the sweep on under {Fences} grid-wide Collider bounds");
+        }
+
+        // One rebuild to take the new scene or settings in, then the measured ones.
+        private static void MeasureRebuilds(FlowFieldManager manager, CaseResult result, string name)
+        {
             manager.RequestRebuild();
             Pump(manager);
-
-            var rescans = new List<Run>();
+            var rebuilds = new List<Run>();
             for (int i = 0; i < Repeats; i++)
             {
                 manager.RequestRebuild();
-                rescans.Add(Pump(manager));
+                rebuilds.Add(Pump(manager));
             }
-            result.scenarios.Add(Summarize($"Rebuild with the sweep on under {Fences} grid-wide Collider bounds", rescans));
+            result.scenarios.Add(Summarize(name, rebuilds));
         }
 
         private static bool AllAgentTypesReady(FlowFieldManager manager, int types)

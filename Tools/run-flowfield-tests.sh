@@ -8,8 +8,14 @@
 #
 # See Tools/snapshot-worktree.sh for the environment variables. The run stops
 # with exit code 124 after FLOWFIELD_TEST_TIMEOUT seconds (default 3600 for
-# every test, otherwise 900). The scale benchmark is reported as skipped: it
-# runs only from its menu.
+# every test, otherwise 1800, which also covers the Editor's start and import).
+#
+# FLOWFIELD_BENCHMARK=1 lets the scale benchmark run, which otherwise starts
+# only from its menu and is reported as skipped. Set it for the Benchmark
+# category alone (--category Benchmark): with it, a run of every test measures too.
+#
+# The exit code is not 0 when Unity's is not, when a test failed, or when no
+# test ran (a category name that matches nothing).
 set -euo pipefail
 
 category=
@@ -27,9 +33,14 @@ done
 
 source "$(dirname "$0")/snapshot-worktree.sh"
 
+if [ ! -x "$unity" ]; then
+    echo "Unity $version was not found at $unity. Set UNITY_PATH to the Unity executable." >&2
+    exit 127
+fi
+
 if [ -n "$category" ]; then
     name=flowfield-$(printf '%s' "$category" | tr '[:upper:]' '[:lower:]')-tests
-    timeout=${FLOWFIELD_TEST_TIMEOUT:-900}
+    timeout=${FLOWFIELD_TEST_TIMEOUT:-1800}
     filter=(-testCategory "$category")
 else
     name=flowfield-tests
@@ -51,4 +62,17 @@ if [ ! -f "$output" ]; then
     exit "$([ "$code" -ne 0 ] && echo "$code" || echo 1)"
 fi
 summarize_results "$output"
+
+# Unity's exit code alone says nothing about a run that selected no test.
+attribute() {
+    sed -n "s/.*<test-run[^>]* $1=\"\([0-9]*\)\".*/\1/p" "$output" | head -n 1
+}
+total=$(attribute total)
+failed=$(attribute failed)
+if [ "${total:-0}" -eq 0 ]; then
+    echo "No test ran${category:+: no test has the category $category}."
+    [ "$code" -ne 0 ] || code=1
+elif [ "${failed:-0}" -gt 0 ] && [ "$code" -eq 0 ]; then
+    code=1
+fi
 exit "$code"
