@@ -90,6 +90,13 @@ namespace Common.TransformPath
             return CanSample && _cursor.TryEvaluateDirection(_route, out direction);
         }
 
+        /// <summary>
+        /// The direction at a position this caller just got from <see cref="SamplePosition"/>,
+        /// after checking <see cref="CanSample"/>: neither is done again.
+        /// </summary>
+        public bool TryEvaluateDirection(Vector3 sampledPosition, out Vector3 direction) =>
+            _cursor.TryEvaluateDirection(_route, sampledPosition, out direction);
+
         public void Initialize()
         {
             if (State != EPathFollowerState.Uninitialized)

@@ -248,6 +248,15 @@ namespace Common.TransformPath
                 error = null;
                 return true;
             }
+            // A segment that takes its path's movement gets what that path published. The
+            // path is ready here, so its own build validated it; a sequence that rebuilds
+            // every frame does not evaluate the time curve again for it.
+            if (segment.MovementSource == EPathSegmentMovementSource.Path)
+            {
+                movement = segment.Path.MovementSettings;
+                error = null;
+                return true;
+            }
             return segment.TryResolveMovement(out movement, out error);
         }
 

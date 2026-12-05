@@ -259,5 +259,73 @@ namespace Common.TransformPath.Tests
             Assert.AreEqual(0f, Vector3.Angle(Vector3.forward, turning.transform.forward), 0.01f);
             Assert.AreEqual(0f, Quaternion.Angle(start, fixedRotation.transform.rotation), 0.01f);
         }
+
+        private PathFollower ControlledFollower(out CharacterController controller)
+        {
+            var host = new GameObject("Controlled");
+            _objects.Add(host);
+            controller = host.AddComponent<CharacterController>();
+            PathFollower follower = host.AddComponent<PathFollower>();
+            follower.Initialize();
+            _driver.Register(follower);
+            return follower;
+        }
+
+        [Test]
+        public void CharacterController_StaysOffThroughAPause_AndComesBackOnStop()
+        {
+            PathData path = Line(100f, 4f);
+            PathFollower follower = ControlledFollower(out CharacterController controller);
+            follower.Play(PathPlaybackRequest.Single(path));
+            Frames(10);
+            Assert.IsFalse(controller.enabled, "Off while the follower moves.");
+
+            follower.Pause();
+            Frames(10);
+            Assert.IsFalse(controller.enabled, "A paused playback still owns the controller.");
+
+            follower.Resume();
+            Frames(10);
+            Assert.IsFalse(controller.enabled);
+
+            follower.Stop();
+            Assert.IsTrue(controller.enabled);
+        }
+
+        [Test]
+        public void CharacterController_StaysOffWhenAnEventPauses_AndComesBackWhenThePathEnds()
+        {
+            PathData path = Line(6f, 6f);
+            PathEventSettingSO pause = _scene.CreateEvent("pause");
+            pause.Lifecycle = EPathEventLifecycle.Pause;
+            _scene.SetEvents(path, (0.5f, pause));
+            PathFollower follower = ControlledFollower(out CharacterController controller);
+            follower.Play(PathPlaybackRequest.Single(path));
+
+            Frames(60);
+            Assert.AreEqual(EPathFollowerState.Paused, follower.State);
+            Assert.IsFalse(controller.enabled, "The frame that paused it must not give the controller back.");
+
+            follower.Resume();
+            Frames(60);
+            Assert.AreEqual(EPathFollowerState.Completed, follower.State);
+            Assert.IsTrue(controller.enabled, "The frame that completed it gives the controller back.");
+        }
+
+        [Test]
+        public void MovingFollower_GetsItsPositionAndRotationInTheSameFrame()
+        {
+            PathData path = _scene.CreatePath(PathMovementSettings.Speed(6f), EPathCurveType.Linear,
+                Vector3.zero, new Vector3(0f, 0f, 10f), new Vector3(10f, 0f, 10f));
+            PathFollower follower = CreateFollower();
+            follower.Play(PathPlaybackRequest.Single(path));
+
+            // Past the corner: on the second edge, facing along it.
+            Frames(120);
+
+            Assert.AreEqual(0.6f, follower.Progress, 1e-3f);
+            Assert.AreEqual(0f, Vector3.Distance(path.Sample(follower.Progress), follower.transform.position), 1e-4f);
+            Assert.AreEqual(0f, Vector3.Angle(Vector3.right, follower.transform.forward), 0.01f);
+        }
     }
 }

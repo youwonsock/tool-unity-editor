@@ -328,7 +328,11 @@ namespace Common.TransformPath
                 Playback.TickEffects(deltaTime, frameId);
             else
                 Playback.TickMovement(deltaTime);
-            AfterPlaybackWork();
+            ApplyPositionIfChanged();
+            // A playback that still moves keeps the controller off. Only one that ended or
+            // paused in this tick has anything to decide, and this runs every frame.
+            if (!Playback.IsMoving)
+                TryRestoreCharacterController();
         }
 
         internal override void OnTickFault()
@@ -371,9 +375,12 @@ namespace Common.TransformPath
         {
             if (!Playback.ConsumePositionDirty() || !Playback.CanSample)
                 return;
-            transform.position = Playback.SamplePosition();
-            if (_rotateToPathDirection && Playback.TryEvaluateDirection(out Vector3 direction))
-                transform.rotation = Quaternion.LookRotation(direction, Vector3.up);
+            // The direction looks ahead from the position just sampled, and both go to the Transform at once.
+            Vector3 position = Playback.SamplePosition();
+            if (_rotateToPathDirection && Playback.TryEvaluateDirection(position, out Vector3 direction))
+                transform.SetPositionAndRotation(position, Quaternion.LookRotation(direction, Vector3.up));
+            else
+                transform.position = position;
         }
 
         private void TrySuppressCharacterController()

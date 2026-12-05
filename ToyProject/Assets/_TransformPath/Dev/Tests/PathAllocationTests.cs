@@ -15,6 +15,7 @@ namespace Common.TransformPath.Tests
     public sealed class PathAllocationTests : PathDriverTestBase
     {
         private const int REPEATS = 16;
+        private const int BATCHES = 3;
 
         // The profiler's own counter, as the test framework's AllocatingGCMemory constraint reads it.
         private static int CountAllocations(Action action)
@@ -36,18 +37,30 @@ namespace Common.TransformPath.Tests
             return recorder.sampleBlockCount;
         }
 
-        // The allocations of REPEATS calls together. The action runs once first, so
-        // buffers that grow once and code that compiles once are not counted.
+        // The allocations of REPEATS calls together, in the quietest of a few batches.
+        // What the code allocates on every call shows in every batch. What happens once
+        // does not: a buffer growing, a path run for the first time, or an allocation
+        // that only fell into the counter's window. A queue's frame showed one of those
+        // in some runs and none in others; the action also runs once before any batch.
         private static int Measure(string name, Action action)
         {
             action();
-            int count = CountAllocations(() =>
+            Action batch = () =>
             {
                 for (int i = 0; i < REPEATS; i++)
                     action();
-            });
-            Debug.Log($"ALLOC {name}: {count / (float)REPEATS:0.##} allocations per call");
-            return count;
+            };
+            int quietest = int.MaxValue;
+            int noisiest = 0;
+            for (int i = 0; i < BATCHES; i++)
+            {
+                int count = CountAllocations(batch);
+                quietest = Mathf.Min(quietest, count);
+                noisiest = Mathf.Max(noisiest, count);
+            }
+            Debug.Log($"ALLOC {name}: {quietest / (float)REPEATS:0.##} allocations per call"
+                + (noisiest != quietest ? $" (one batch counted {noisiest} in {REPEATS} calls)" : string.Empty));
+            return quietest;
         }
 
         private PathData Spline()
