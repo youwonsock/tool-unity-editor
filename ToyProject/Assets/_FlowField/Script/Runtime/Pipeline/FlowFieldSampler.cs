@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 namespace Common.FlowField
@@ -106,6 +107,122 @@ namespace Common.FlowField
                 new FlowFieldStitchedCellView<FlowFieldSurfaceCellView>(in surface, SurfaceStitch), worldPosition, out sample);
             SurfaceStitch.Clear();
             return status;
+        }
+
+        /// <summary>
+        /// <see cref="Sample"/> for many positions: the latest cells are
+        /// captured and the cell view is made once for all of them, and each
+        /// position then reads exactly as <see cref="Sample"/> reads it.
+        /// <paramref name="sampled"/> says which positions gave a sample; the
+        /// others get <see cref="FlowFieldSample.Stopped"/>. Returns how many
+        /// were sampled. The spans hold at least as many entries as positions.
+        /// </summary>
+        internal static int SampleMany(
+            FlowFieldField field,
+            ReadOnlySpan<Vector3> positions,
+            FlowFieldSafety regions,
+            IFlowFieldLatestCells latest,
+            Span<FlowFieldSample> samples,
+            Span<bool> sampled)
+        {
+            if (field == null)
+                return SampleNone(positions.Length, samples, sampled);
+            FlowFieldStagedCells staged = default;
+            bool hasStaged = latest != null && latest.TryCapture(field, out staged);
+            if (field.Grid.SpaceMode == FlowFieldSpaceMode.Volume3D)
+                return SampleMany(new FlowFieldVolumeCellView(field, in staged, hasStaged, regions), field.Grid, positions, samples, sampled);
+            return SampleMany(new FlowFieldSurfaceCellView(field, in staged, hasStaged, regions), field.Grid, positions, samples, sampled);
+        }
+
+        /// <summary>
+        /// <see cref="SampleStitched"/> for many positions: the touching areas'
+        /// views are gathered once for all of them.
+        /// </summary>
+        internal static int SampleManyStitched(
+            FlowFieldField field,
+            ReadOnlySpan<Vector3> positions,
+            FlowFieldSafety regions,
+            IFlowFieldLatestCells latest,
+            IFlowFieldStitchSource stitch,
+            Span<FlowFieldSample> samples,
+            Span<bool> sampled)
+        {
+            if (field == null)
+                return SampleNone(positions.Length, samples, sampled);
+            FlowFieldStagedCells staged = default;
+            bool hasStaged = latest != null && latest.TryCapture(field, out staged);
+            int first = field.Grid.CellCount;
+            if (field.Grid.SpaceMode == FlowFieldSpaceMode.Volume3D)
+            {
+                VolumeStitch.Clear();
+                for (int i = 0; i < stitch.Count; i++)
+                {
+                    if (!stitch.TryGet(i, out FlowFieldField other, out FlowFieldSafety otherRegions,
+                            out IFlowFieldLatestCells otherLatest, out int ox, out int oy, out int oz))
+                        continue;
+                    FlowFieldStagedCells otherStaged = default;
+                    bool otherHas = otherLatest != null && otherLatest.TryCapture(other, out otherStaged);
+                    VolumeStitch.Add(new FlowFieldVolumeCellView(other, in otherStaged, otherHas, otherRegions), ox, oy, oz, first);
+                    first += other.Grid.CellCount;
+                }
+                var volume = new FlowFieldVolumeCellView(field, in staged, hasStaged, regions);
+                int volumeCount = SampleMany(
+                    new FlowFieldStitchedCellView<FlowFieldVolumeCellView>(in volume, VolumeStitch), field.Grid, positions, samples, sampled);
+                VolumeStitch.Clear();
+                return volumeCount;
+            }
+            SurfaceStitch.Clear();
+            for (int i = 0; i < stitch.Count; i++)
+            {
+                if (!stitch.TryGet(i, out FlowFieldField other, out FlowFieldSafety otherRegions,
+                        out IFlowFieldLatestCells otherLatest, out int ox, out int oy, out int oz))
+                    continue;
+                FlowFieldStagedCells otherStaged = default;
+                bool otherHas = otherLatest != null && otherLatest.TryCapture(other, out otherStaged);
+                SurfaceStitch.Add(new FlowFieldSurfaceCellView(other, in otherStaged, otherHas, otherRegions), ox, oy, oz, first);
+                first += other.Grid.CellCount;
+            }
+            var surface = new FlowFieldSurfaceCellView(field, in staged, hasStaged, regions);
+            int count = SampleMany(
+                new FlowFieldStitchedCellView<FlowFieldSurfaceCellView>(in surface, SurfaceStitch), field.Grid, positions, samples, sampled);
+            SurfaceStitch.Clear();
+            return count;
+        }
+
+        /// <summary>No position gives a sample: every entry stops.</summary>
+        internal static int SampleNone(int count, Span<FlowFieldSample> samples, Span<bool> sampled)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                samples[i] = FlowFieldSample.Stopped;
+                sampled[i] = false;
+            }
+            return 0;
+        }
+
+        // The checks Sample makes of each position, then the same read.
+        private static int SampleMany<TView>(
+            in TView cells,
+            FlowFieldGridSpace grid,
+            ReadOnlySpan<Vector3> positions,
+            Span<FlowFieldSample> samples,
+            Span<bool> sampled)
+            where TView : struct, IFlowFieldCellView
+        {
+            int count = 0;
+            for (int i = 0; i < positions.Length; i++)
+            {
+                Vector3 position = positions[i];
+                bool read = FlowFieldGridSpace.IsFinite(position)
+                    && grid.ContainsWorldPosition(position)
+                    && Sample(in cells, position, out samples[i]) == FlowFieldSampleStatus.Sampled;
+                if (!read)
+                    samples[i] = FlowFieldSample.Stopped;
+                sampled[i] = read;
+                if (read)
+                    count++;
+            }
+            return count;
         }
 
         /// <summary>The cell of the field a world position falls in; false outside its grid.</summary>
