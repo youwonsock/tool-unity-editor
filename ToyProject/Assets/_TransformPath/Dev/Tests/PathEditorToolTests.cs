@@ -183,10 +183,10 @@ namespace Common.TransformPath.Tests
             var registry = Track(new GameObject("Registry")).AddComponent<PathWaypointSyncRegistry>();
             var serialized = new SerializedObject(registry);
             SerializedProperty groups = serialized.FindProperty("_groups");
-            var list = new ReorderableList(serialized, groups);
 
-            // What the Inspector's "+" does, then what the Inspector does after it.
-            ReorderableList.defaultBehaviours.DoAddButton(list);
+            // What the Inspector's "+" does to the list, then what the Inspector does after it.
+            // Not ReorderableList.defaultBehaviours: it builds GUI styles, which batch mode lacks.
+            groups.arraySize += 1;
             PathWaypointSyncRegistryEditor.EnableFirstGroups(groups, 0);
             serialized.ApplyModifiedPropertiesWithoutUndo();
 
