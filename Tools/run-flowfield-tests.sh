@@ -2,19 +2,24 @@
 # Runs the FlowField regression tests from a snapshot of the working tree, so
 # an open Unity Editor keeps its project lock.
 #
-#   Tools/run-flowfield-tests.sh          every test of Common.FlowField.Tests
-#   Tools/run-flowfield-tests.sh --fast   only the Fast category, which never enters Play Mode
+#   Tools/run-flowfield-tests.sh                   every test of Common.FlowField.Tests
+#   Tools/run-flowfield-tests.sh --fast            only the Fast category, which never enters Play Mode
+#   Tools/run-flowfield-tests.sh --category NAME   only that category (Gate, EditorBake, World, ...)
 #
 # See Tools/snapshot-worktree.sh for the environment variables. The run stops
-# with exit code 124 after FLOWFIELD_TEST_TIMEOUT seconds (default 900 with
-# --fast, otherwise 3600). The scale benchmark is reported as skipped: it runs
-# only from its menu.
+# with exit code 124 after FLOWFIELD_TEST_TIMEOUT seconds (default 3600 for
+# every test, otherwise 900). The scale benchmark is reported as skipped: it
+# runs only from its menu.
 set -euo pipefail
 
-fast=0
+category=
 while [ $# -gt 0 ]; do
     case "$1" in
-        --fast) fast=1 ;;
+        --fast) category=Fast ;;
+        --category)
+            [ $# -ge 2 ] || { echo "--category needs a name" >&2; exit 64; }
+            category=$2
+            shift ;;
         *) echo "Unknown option: $1" >&2; exit 64 ;;
     esac
     shift
@@ -22,10 +27,10 @@ done
 
 source "$(dirname "$0")/snapshot-worktree.sh"
 
-if [ "$fast" -eq 1 ]; then
-    name=flowfield-fast-tests
+if [ -n "$category" ]; then
+    name=flowfield-$(printf '%s' "$category" | tr '[:upper:]' '[:lower:]')-tests
     timeout=${FLOWFIELD_TEST_TIMEOUT:-900}
-    filter=(-testCategory Fast)
+    filter=(-testCategory "$category")
 else
     name=flowfield-tests
     timeout=${FLOWFIELD_TEST_TIMEOUT:-3600}
