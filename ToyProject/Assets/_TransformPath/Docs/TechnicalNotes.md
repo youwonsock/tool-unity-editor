@@ -54,6 +54,7 @@
 - **Play On Start:** `PathFollower.Start`가 지정한 Provider를 자체 이동 설정으로 재생합니다(`PathPlaybackRequest.Own`). 같은 오브젝트의 `PathQueueMember`에 Manager가 있으면 Queue 밖에서 재생하지 않도록 경고하고 건너뛰며, Provider가 준비되지 않으면 Follower를 context로 오류를 기록하고 돌아갑니다.
 - CharacterController는 재생 중 꺼 두고 끝나면 복원하며, Inspector에서 끌 수 있습니다. 꺼 둔 사실은 직렬화하므로, 움직이는 Follower를 복제한 사본이나 Play Mode 스크립트 리로드 뒤의 Follower는 재생이 없으니 초기화할 때 다시 켭니다.
 - `RotateToPathDirection`은 지속 회전을, `AlignRotationToPathDirection`은 선택한 축의 일회 정렬을 제어합니다.
+- `PathDataLineRenderer`는 Provider 종류를 확인하지 않고 내부 계약(`CopyLinePoints`)으로 선의 점을 받습니다. `PathData`는 발행한 샘플을, `MultiPathData`는 구간 경로의 샘플을 이어서(앞 구간의 끝과 같은 위치에서 시작하는 구간은 그 점을 한 번만), 모양은 arc length를 **Shape Steps**칸으로 고르게 나눠 줍니다. 점 버퍼는 커지기만 하고 LineRenderer는 그중 앞의 `positionCount`개만 읽습니다. 모양의 `Evaluate`가 양 끝 사이에서 던지면 선을 숨기고 한 번만 기록하며, 다시 그릴 수 있게 되면 선이 돌아옵니다. 직렬화 필드는 `_pathData`에서 `_provider`로 바뀌었고 `FormerlySerializedAs`로 기존 씬과 prefab의 참조를 그대로 읽습니다.
 
 ### 콜백 규칙
 
