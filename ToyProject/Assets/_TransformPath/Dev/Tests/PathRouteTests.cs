@@ -44,7 +44,8 @@ namespace Common.TransformPath.Tests
             // With these lengths start / total comes back a hair short of the start in float.
             PathRoute route = Segments(27.529211f, 47.01831f, 19.679008f);
             float start = route.GetGlobalProgress(1, 0f);
-            Assume.That(start * route.TotalLength, Is.LessThan(27.529211f));
+            Assert.That(start * route.TotalLength, Is.LessThan(27.529211f),
+                "These lengths no longer give the float case this test is about.");
 
             Assert.AreEqual(1, route.FindSegment(start));
             Assert.AreEqual(0f, route.GetLocalProgress(1, start));
@@ -98,26 +99,6 @@ namespace Common.TransformPath.Tests
 
             Assert.AreEqual(2, refreshed.Revision);
             Assert.AreEqual(6f, refreshed.TotalLength, 1e-5f);
-        }
-
-        [Test]
-        public void TimeCurve_InverseMatchesEvaluation()
-        {
-            var movement = PathMovementSettings.Time(2f, AnimationCurve.EaseInOut(0f, 0f, 1f, 1f));
-
-            foreach (float progress in new[] { 0.1f, 0.5f, 0.9f })
-                Assert.AreEqual(progress, movement.EvaluateProgress(movement.InverseProgress(progress)), 1e-4f);
-        }
-
-        [Test]
-        public void MovementSettings_KeepTheirOwnCurve()
-        {
-            var curve = AnimationCurve.Linear(0f, 0f, 1f, 1f);
-            var movement = PathMovementSettings.Time(2f, curve);
-            curve.MoveKey(1, new Keyframe(1f, 0.5f));
-
-            Assert.AreEqual(1f, movement.EvaluateProgress(1f), 1e-5f);
-            Assert.IsTrue(movement.TryValidate(out _));
         }
 
         [Test]

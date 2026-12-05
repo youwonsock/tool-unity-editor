@@ -1,0 +1,263 @@
+using System.Collections.Generic;
+using System.Text.RegularExpressions;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+
+namespace Common.TransformPath.Tests
+{
+    /// <summary>
+    /// The PathFollower component around its playback: Play On Start, enabling, the
+    /// CharacterController, event receivers and rotation.
+    /// </summary>
+    public sealed class PathFollowerComponentTests : PathDriverTestBase
+    {
+        [Test]
+        public void CancelEventEffects_DropsTheBlendAndDelayedEvents_AndKeepsTheState()
+        {
+            PathData path = Line(30f, 2f);
+            PathEventSettingSO faster = _scene.CreateEvent("faster");
+            faster.UseSpeedChange = true;
+            faster.SpeedTarget = 4f;
+            faster.SpeedBlendTime = 1f;
+            faster.SpeedBlendCurve = AnimationCurve.Linear(0f, 0f, 1f, 1f);
+            faster.DelayedEvents.Add(new PathEventSettingSO.DelayedEventEntry { Delay = 0.5f, EventSetting = _scene.CreateEvent("late") });
+            PathFollower follower = CreateFollower();
+            var heard = new List<string>();
+            follower.EventReached += eventName => heard.Add(eventName);
+            follower.Play(PathPlaybackRequest.Single(path));
+            Frames(1);
+            follower.TriggerEvent(faster);
+            Frames(15);
+            Assert.IsTrue(follower.HasPendingEventEffects);
+            float speed = follower.Speed;
+            var states = new List<EPathFollowerState>();
+            follower.StateChanged += state => states.Add(state);
+
+            Assert.IsTrue(follower.CancelEventEffects());
+            Assert.IsFalse(follower.HasPendingEventEffects);
+            Assert.IsFalse(follower.CancelEventEffects());
+            Frames(60);
+
+            Assert.Greater(speed, 2f);
+            Assert.AreEqual(speed, follower.Speed);
+            Assert.AreEqual(EPathFollowerState.Moving, follower.State);
+            CollectionAssert.IsEmpty(states);
+            CollectionAssert.AreEqual(new[] { "faster" }, heard);
+        }
+
+        [Test]
+        public void PlayOnStart_SkipsAQueueMemberWhoseManagerIsOnAParent()
+        {
+            PathData path = Line(10f, 2f);
+            QueuedPathManager manager = CreateManager(path);
+            PathQueueMember member = CreateMember();
+            member.transform.SetParent(manager.transform);
+            SetPlayOnStart(member.Follower, path);
+
+            LogAssert.Expect(LogType.Warning, new Regex("skips Play On Start"));
+            Assert.IsFalse(member.Follower.TryPlayOnStart());
+            Assert.AreEqual(EPathFollowerState.Ready, member.Follower.State);
+        }
+
+        [Test]
+        public void EditingADisabledValueChange_KeepsThePlayback()
+        {
+            PathData path = Line(30f, 3f);
+            PathEventSettingSO setting = _scene.CreateEvent("quiet");
+            _scene.SetEvents(path, (0.8f, setting));
+            path.Rebuild();
+            QueuedPathManager manager = CreateManager(path);
+            PathQueueMember member = CreateMember();
+            member.StartQueuedPlayback(manager, PathPlaybackRequest.Single(path));
+            PathFollower follower = CreateFollower();
+            follower.Play(PathPlaybackRequest.Single(path));
+            Frames(10);
+            int definition = path.DefinitionRevision;
+
+            setting.SpeedTarget = 3f;
+            setting.SpeedBlendTime = 0.4f;
+            setting.SpeedBlendCurve = AnimationCurve.Linear(0f, 0f, 1f, 1f);
+            setting.DurationTarget = 2f;
+            setting.DurationBlendTime = 1f;
+            path.Rebuild();
+            Frames(2);
+
+            Assert.AreEqual(definition, path.DefinitionRevision);
+            Assert.AreEqual(EPathFollowerState.Moving, follower.State);
+            Assert.IsTrue(member.IsInQueue);
+
+            setting.UseSpeedChange = true;
+            path.Rebuild();
+            Assert.AreEqual(definition + 1, path.DefinitionRevision);
+        }
+
+        [Test]
+        public void PlayOnStart_PlaysItsProvider_ButNotForAQueueMemberWithAManager()
+        {
+            PathData path = Line(10f, 2f);
+            PathFollower solo = CreateFollower();
+            SetPlayOnStart(solo, path);
+            Assert.IsTrue(solo.TryPlayOnStart());
+            Assert.AreEqual(EPathFollowerState.Moving, solo.State);
+            Assert.AreSame(path, solo.CurrentProvider);
+
+            QueuedPathManager manager = CreateManager(path);
+            PathQueueMember member = CreateMember();
+            member.Manager = manager;
+            SetPlayOnStart(member.Follower, path);
+            LogAssert.Expect(LogType.Warning, new Regex("skips Play On Start"));
+            Assert.IsFalse(member.Follower.TryPlayOnStart());
+            Assert.AreEqual(EPathFollowerState.Ready, member.Follower.State);
+
+            var brokenHost = new GameObject("Broken Path");
+            _objects.Add(brokenHost);
+            PathData broken = brokenHost.AddComponent<PathData>();
+            PathFollower waiting = CreateFollower();
+            SetPlayOnStart(waiting, broken);
+            LogAssert.Expect(LogType.Error, new Regex("could not build"));
+            LogAssert.Expect(LogType.Error, new Regex("cannot play on start"));
+            Assert.IsFalse(waiting.TryPlayOnStart());
+            Assert.AreEqual(EPathFollowerState.Ready, waiting.State);
+        }
+
+        private static void SetPlayOnStart(PathFollower follower, PathProviderBehaviour provider)
+        {
+            var serialized = new UnityEditor.SerializedObject(follower);
+            serialized.FindProperty("_playOnStart").boolValue = true;
+            serialized.FindProperty("_playOnStartProvider").objectReferenceValue = provider;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        [Test]
+        public void DisabledFollower_CannotPlay()
+        {
+            PathData path = Line(10f, 2f);
+            PathFollower follower = CreateFollower();
+            follower.enabled = false;
+
+            Assert.Throws<System.InvalidOperationException>(() => follower.Play(PathPlaybackRequest.Single(path)));
+            Assert.AreEqual(EPathFollowerState.Ready, follower.State);
+        }
+
+        [Test]
+        public void CopyOfAMovingFollower_TurnsItsCharacterControllerBackOn()
+        {
+            PathData path = Line(2f, 4f);
+            var host = new GameObject("Controlled");
+            _objects.Add(host);
+            CharacterController controller = host.AddComponent<CharacterController>();
+            PathFollower follower = host.AddComponent<PathFollower>();
+            follower.Initialize();
+            _driver.Register(follower);
+            follower.Play(PathPlaybackRequest.Single(path));
+            Assert.IsFalse(controller.enabled);
+
+            GameObject copy = Object.Instantiate(host);
+            _objects.Add(copy);
+            // Play Mode's Awake; Edit Mode does not wake a copy.
+            copy.GetComponent<PathFollower>().Initialize();
+
+            Assert.IsTrue(copy.GetComponent<CharacterController>().enabled);
+            Assert.IsFalse(controller.enabled);
+            Frames(60);
+            Assert.AreEqual(EPathFollowerState.Completed, follower.State);
+            Assert.IsTrue(controller.enabled);
+        }
+
+        [Test]
+        public void CopyOfAMovingFollower_LeavesAControllerOutsideItAlone()
+        {
+            PathData path = Line(2f, 4f);
+            var parent = new GameObject("Controlled Parent");
+            _objects.Add(parent);
+            CharacterController controller = parent.AddComponent<CharacterController>();
+            var child = new GameObject("Follower");
+            child.transform.SetParent(parent.transform, false);
+            PathFollower follower = child.AddComponent<PathFollower>();
+            typeof(PathFollower)
+                .GetField("_characterController", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                .SetValue(follower, controller);
+            follower.Initialize();
+            _driver.Register(follower);
+            follower.Play(PathPlaybackRequest.Single(path));
+            Assert.IsFalse(controller.enabled);
+
+            GameObject copy = Object.Instantiate(child);
+            _objects.Add(copy);
+            copy.GetComponent<PathFollower>().Initialize();
+
+            // The original still moves and still holds its controller off.
+            Assert.IsFalse(controller.enabled);
+            Frames(60);
+            Assert.IsTrue(controller.enabled);
+        }
+
+        [Test]
+        public void EventReceiver_HearsAnEventBeforeEventReached()
+        {
+            PathData path = Line(10f, 5f);
+            _scene.SetEvents(path, (0.5f, _scene.CreateEvent("Named")));
+            path.Rebuild();
+            var host = new GameObject("Receiving Follower");
+            _objects.Add(host);
+            TestEventReceiver receiver = host.AddComponent<TestEventReceiver>();
+            PathFollower follower = host.AddComponent<PathFollower>();
+            var serialized = new UnityEditor.SerializedObject(follower);
+            serialized.FindProperty("_eventReceiver").objectReferenceValue = receiver;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            follower.Initialize();
+            _driver.Register(follower);
+            follower.EventReached += name => receiver.Log.Add("EventReached " + name);
+
+            follower.Play(PathPlaybackRequest.Single(path));
+            Frames(120);
+
+            CollectionAssert.AreEqual(new[] { "receiver Named", "EventReached Named" }, receiver.Log);
+        }
+
+        [Test]
+        public void Aggregate_RunsAPathsEvents_ButASequenceHasNone()
+        {
+            PathData path = Line(10f, 1f);
+            _scene.SetEvents(path, (0.5f, _scene.CreateEvent("OnPath")));
+            path.Rebuild();
+            MultiPathData sequence = _scene.CreateSequence();
+            sequence.SetSegments(new[] { new PathSegmentAuthoring(path) });
+            sequence.Rebuild();
+            PathFollower onPath = CreateFollower();
+            PathFollower onSequence = CreateFollower();
+            var heard = new List<string>();
+            onPath.EventReached += name => heard.Add("path " + name);
+            onSequence.EventReached += name => heard.Add("sequence " + name);
+
+            onPath.Play(PathPlaybackRequest.Aggregate(path, PathMovementSettings.Speed(10f), false));
+            onSequence.Play(PathPlaybackRequest.Aggregate(sequence, PathMovementSettings.Speed(10f), false));
+            Frames(120);
+
+            CollectionAssert.AreEqual(new[] { "path OnPath" }, heard);
+            Assert.AreEqual(EPathFollowerState.Completed, onPath.State);
+            Assert.AreEqual(EPathFollowerState.Completed, onSequence.State);
+        }
+
+        [Test]
+        public void RotateToPathDirection_TurnsWhileMoving_AndOffKeepsTheRotation()
+        {
+            PathData path = _scene.CreatePath(PathMovementSettings.Speed(5f), EPathCurveType.Linear,
+                Vector3.zero, new Vector3(0f, 0f, 10f));
+            PathFollower turning = CreateFollower();
+            PathFollower fixedRotation = CreateFollower();
+            Quaternion start = Quaternion.Euler(0f, 90f, 0f);
+            turning.transform.rotation = start;
+            fixedRotation.transform.rotation = start;
+            fixedRotation.RotateToPathDirection = false;
+
+            turning.Play(PathPlaybackRequest.Single(path));
+            fixedRotation.Play(PathPlaybackRequest.Single(path));
+            Frames(5);
+
+            Assert.AreEqual(0f, Vector3.Angle(Vector3.forward, turning.transform.forward), 0.01f);
+            Assert.AreEqual(0f, Quaternion.Angle(start, fixedRotation.transform.rotation), 0.01f);
+        }
+    }
+}

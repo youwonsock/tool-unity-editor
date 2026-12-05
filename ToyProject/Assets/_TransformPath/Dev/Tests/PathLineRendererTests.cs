@@ -182,5 +182,44 @@ namespace Common.TransformPath.Tests
             Assert.IsTrue(line.enabled);
             AssertPoint(shape.Sample(0f), line.GetPosition(0));
         }
+
+        [Test]
+        public void DisabledLineRenderer_DrawsNothing()
+        {
+            PathData path = Line(10f, 2f);
+            var host = new GameObject("Line");
+            _objects.Add(host);
+            LineRenderer line = host.AddComponent<LineRenderer>();
+            PathDataLineRenderer drawer = host.AddComponent<PathDataLineRenderer>();
+            var serialized = new UnityEditor.SerializedObject(drawer);
+            serialized.FindProperty("_provider").objectReferenceValue = path;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            drawer.Init();
+            drawer.SetVisible(true);
+            Assert.IsTrue(line.enabled);
+            Assert.AreEqual(path.SamplePointCount, line.positionCount);
+
+            drawer.enabled = false;
+            drawer.SetVisible(true);
+            drawer.Refresh();
+
+            Assert.IsFalse(line.enabled);
+        }
+
+        [Test]
+        public void LineRendererWithoutAPath_ReportsItOnce()
+        {
+            var host = new GameObject("Line");
+            _objects.Add(host);
+            host.AddComponent<LineRenderer>();
+            PathDataLineRenderer drawer = host.AddComponent<PathDataLineRenderer>();
+
+            LogAssert.Expect(LogType.Error, new Regex("requires a LineRenderer and a path to draw"));
+            // What its Awake does in Play Mode, then a caller showing it.
+            drawer.Init();
+            drawer.Refresh();
+            drawer.SetVisible(true);
+            LogAssert.NoUnexpectedReceived();
+        }
     }
 }
