@@ -22,6 +22,13 @@ namespace Common.FlowField.Editor
         private static Action _cancel;
         private static string _progressLabel = string.Empty;
 
+        /// <summary>
+        /// Shows the bake's progress window (title, label, progress) and
+        /// returns true once the user has pressed its Cancel. The Editor-only
+        /// tests replace it to press Cancel without a window.
+        /// </summary>
+        internal static Func<string, string, float, bool> ShowProgress = EditorUtility.DisplayCancelableProgressBar;
+
         // Bakes and Clear Bake change Assets and the scene, so they run in Edit Mode only.
         private static bool RefuseInPlayMode(UnityEngine.Object context)
         {
@@ -212,7 +219,7 @@ namespace Common.FlowField.Editor
         {
             groundScan.Step(2.0);
             _progressLabel = $"Baking Surface {groundScan.Progress:P0}";
-            if (EditorUtility.DisplayCancelableProgressBar(
+            if (ShowProgress(
                     "FlowField Bake",
                     _progressLabel,
                     groundScan.Progress))
@@ -593,7 +600,7 @@ namespace Common.FlowField.Editor
         {
             _progressLabel = $"Baking Surface row {row + 1}/{rowCount}";
             float progress = rowCount <= 0 ? 0f : (float)row / rowCount;
-            return !EditorUtility.DisplayCancelableProgressBar(
+            return !ShowProgress(
                 "FlowField Bake",
                 _progressLabel,
                 progress);
@@ -603,7 +610,7 @@ namespace Common.FlowField.Editor
         {
             progress = Mathf.Clamp01(progress);
             _progressLabel = $"Baking Volume3D {progress:P0}";
-            return !EditorUtility.DisplayCancelableProgressBar(
+            return !ShowProgress(
                 "FlowField Bake",
                 _progressLabel,
                 progress);

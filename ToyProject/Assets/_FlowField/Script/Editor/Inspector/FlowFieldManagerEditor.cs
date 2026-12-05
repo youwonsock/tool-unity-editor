@@ -90,7 +90,7 @@ namespace Common.FlowField.Editor
             // Bakes change Assets and the scene, so Play Mode keeps them off.
             bool disableBakeActions = FlowFieldBakeEditor.IsBaking || exceedsCellLimit || Application.isPlaying;
             // The status above already shows why these settings cannot bake.
-            bool disableBake = disableBakeActions || !manager.TryValidateBakeSettings(out _);
+            bool disableBake = !OffersBake(manager, exceedsCellLimit);
             if (FlowFieldBakeModes.UsesBakeAsset(manager.BakeMode))
             {
                 if (Application.isPlaying)
@@ -98,10 +98,7 @@ namespace Common.FlowField.Editor
                 // The bake asset lies next to the scene, so an unsaved scene
                 // has nowhere to put it; say so before the bake computes anything.
                 else if (!FlowFieldBakeAssetUtility.IsInSavedScene(manager))
-                {
-                    disableBake = true;
                     EditorGUILayout.HelpBox(FlowFieldBakeAssetUtility.UnsavedSceneMessage, MessageType.Warning);
-                }
                 if (manager.BakeMode == FlowFieldBakeMode.BakedBase)
                     EditorGUILayout.HelpBox(
                         "BakedBase: the bake supplies the Surface and obstacles, and the session solves the Goal "
@@ -341,6 +338,19 @@ namespace Common.FlowField.Editor
                 EditorSceneManager.MarkSceneDirty(manager.gameObject.scene);
             SceneView.RepaintAll();
         }
+
+        /// <summary>
+        /// Whether the Bake button is enabled: no bake runs, the Editor is in
+        /// Edit Mode, the grid is within the cell limit, the settings pass the
+        /// check a bake makes before it starts, and the scene is saved, so the
+        /// asset has a place next to it.
+        /// </summary>
+        internal static bool OffersBake(FlowFieldManager manager, bool exceedsCellLimit)
+            => !FlowFieldBakeEditor.IsBaking
+                && !exceedsCellLimit
+                && !Application.isPlaying
+                && manager.TryValidateBakeSettings(out _)
+                && FlowFieldBakeAssetUtility.IsInSavedScene(manager);
 
         private static void DrawBakeStatus(FlowFieldManager manager)
         {
