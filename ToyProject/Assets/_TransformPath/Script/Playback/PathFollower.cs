@@ -50,8 +50,11 @@ namespace Common.TransformPath
         /// <summary>Progress within the current segment, 0..1. Equals Progress outside a sequence.</summary>
         public float SegmentProgress => Playback.SegmentProgress;
         public int SegmentIndex => Playback.SegmentIndex;
+        /// <summary>How the current segment moves: by Speed or by Duration.</summary>
         public EPathMoveType MoveType => Playback.MoveType;
+        /// <summary>The current Speed. It means something only while <see cref="MoveType"/> is SpeedBased; otherwise it is a leftover value.</summary>
         public float Speed => Playback.Speed;
+        /// <summary>The current Duration. It means something only while <see cref="MoveType"/> is TimeBased; otherwise it is a leftover value.</summary>
         public float Duration => Playback.Duration;
         /// <summary>Whether a value blend or a delayed event that path events started is still waiting.</summary>
         public bool HasPendingEventEffects => Playback.HasPendingEffects;
@@ -328,7 +331,11 @@ namespace Common.TransformPath
                 Playback.TickEffects(deltaTime, frameId);
             else
                 Playback.TickMovement(deltaTime);
-            AfterPlaybackWork();
+            ApplyPositionIfChanged();
+            // A playback that still moves keeps the controller off. Only one that ended or
+            // paused in this tick has anything to decide, and this runs every frame.
+            if (!Playback.IsMoving)
+                TryRestoreCharacterController();
         }
 
         internal override void OnTickFault()
@@ -371,9 +378,12 @@ namespace Common.TransformPath
         {
             if (!Playback.ConsumePositionDirty() || !Playback.CanSample)
                 return;
-            transform.position = Playback.SamplePosition();
-            if (_rotateToPathDirection && Playback.TryEvaluateDirection(out Vector3 direction))
-                transform.rotation = Quaternion.LookRotation(direction, Vector3.up);
+            // The direction looks ahead from the position just sampled, and both go to the Transform at once.
+            Vector3 position = Playback.SamplePosition();
+            if (_rotateToPathDirection && Playback.TryEvaluateDirection(position, out Vector3 direction))
+                transform.SetPositionAndRotation(position, Quaternion.LookRotation(direction, Vector3.up));
+            else
+                transform.position = position;
         }
 
         private void TrySuppressCharacterController()

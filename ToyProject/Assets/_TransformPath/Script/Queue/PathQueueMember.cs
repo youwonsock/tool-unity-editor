@@ -3,11 +3,16 @@ using UnityEngine;
 
 namespace Common.TransformPath
 {
+    /// <summary>
+    /// Why a member left its queue. <see cref="PathQueueMember.QueueInvalidated"/> reports
+    /// only <see cref="ProviderInvalid"/> and <see cref="ManagerReleased"/>: a playback that
+    /// stopped or completed says so itself, through the follower's StateChanged and Completed.
+    /// </summary>
     public enum EPathQueueLeaveReason
     {
-        /// <summary>The follower's playback was stopped.</summary>
+        /// <summary>The follower's playback was stopped. Never reported through QueueInvalidated.</summary>
         Stopped,
-        /// <summary>The follower reached the end of the route.</summary>
+        /// <summary>The follower reached the end of the route. Never reported through QueueInvalidated.</summary>
         Completed,
         /// <summary>The route is not ready, or the follower plays another route.</summary>
         ProviderInvalid,
@@ -283,7 +288,7 @@ namespace Common.TransformPath
                     _showingPause = true;
                     _wait.IsBlocked = true;
                     _wait.SpeedMultiplier = 0f;
-                    ApplyLimit();
+                    WriteLimit(follower, Mathf.Min(_requestedMaxProgress, status.MaxProgress));
                     // IsBlocked is true now, so listeners hear Blocked too.
                     ReportChanges();
                 }
@@ -295,7 +300,8 @@ namespace Common.TransformPath
 
             _wait.Step(deltaTime, status, status.Spacing,
                 _resumeMovementDelay, _unblockHysteresis, _speedSmoothRate);
-            ApplyLimit();
+            // The manager calls this for its members with the status it just computed.
+            WriteLimit(follower, Mathf.Min(_requestedMaxProgress, status.MaxProgress));
             ReportChanges();
         }
 
@@ -370,6 +376,7 @@ namespace Common.TransformPath
             _reportedSpeedMultiplier = 1f;
         }
 
+        // Outside the manager's frame: a command asks the manager what it last decided.
         private void ApplyLimit()
         {
             if (!IsInQueue)
@@ -377,10 +384,15 @@ namespace Common.TransformPath
             float maxProgress = _activeManager.TryGetMemberStatus(this, out PathQueueStatus status)
                 ? Mathf.Min(_requestedMaxProgress, status.MaxProgress)
                 : _requestedMaxProgress;
+            WriteLimit(Follower, maxProgress);
+        }
+
+        private void WriteLimit(PathFollower follower, float maxProgress)
+        {
             // A Seek since the last result keeps the wait the engine set for it: this
             // frame's result was computed at the old position.
-            bool blocked = _wait.IsBlocked || Follower.MotionEpoch != _motionEpoch;
-            Follower.SetMotionLimit(new PathMotionLimit(blocked, _wait.SpeedMultiplier, maxProgress, true));
+            bool blocked = _wait.IsBlocked || follower.MotionEpoch != _motionEpoch;
+            follower.SetMotionLimit(new PathMotionLimit(blocked, _wait.SpeedMultiplier, maxProgress, true));
         }
 
         private void ReportChanges()

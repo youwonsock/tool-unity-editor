@@ -221,5 +221,119 @@ namespace Common.TransformPath.Tests
             drawer.SetVisible(true);
             LogAssert.NoUnexpectedReceived();
         }
+
+        [Test]
+        public void Shape_LastPointIsItsLength_WhateverTheStepsDivideTo()
+        {
+            // In 32-bit float arithmetic 0.81 * 10 / 10 comes back one step past 0.81, and a
+            // shape that takes only 0..length throws there. The Editor's Mono computes the
+            // expression wider and does not show it, so here this only pins the last point;
+            // a player built with IL2CPP is where the division used to overshoot.
+            const float length = 0.81f;
+            const int steps = 10;
+            var host = new GameObject("Strict Line");
+            _objects.Add(host);
+            TestStrictLineShape shape = host.AddComponent<TestStrictLineShape>();
+            shape.Length = length;
+            shape.Rebuild();
+
+            LineRenderer line = Draw(shape, shapeSteps: steps);
+
+            Assert.IsTrue(line.enabled);
+            Assert.AreEqual(steps + 1, line.positionCount);
+            Assert.AreEqual(length, line.GetPosition(steps).x);
+        }
+
+        [Test]
+        public void ProviderSetInCode_DrawsIt_AndFollowsOnlyTheNewPath()
+        {
+            PathData first = Between(Vector3.zero, new Vector3(5f, 0f, 0f));
+            PathData second = Between(new Vector3(0f, 0f, 3f), new Vector3(9f, 0f, 3f));
+            var host = new GameObject("Line");
+            _objects.Add(host);
+            LineRenderer line = host.AddComponent<LineRenderer>();
+            PathDataLineRenderer drawer = host.AddComponent<PathDataLineRenderer>();
+            Assert.IsNull(drawer.Provider);
+            Assert.IsFalse(drawer.IsInitialized);
+
+            drawer.Provider = first;
+
+            Assert.IsTrue(drawer.IsInitialized);
+            Assert.IsTrue(line.enabled);
+            AssertPoint(new Vector3(5f, 0f, 0f), line.GetPosition(line.positionCount - 1));
+
+            drawer.Provider = second;
+            AssertPoint(new Vector3(9f, 0f, 3f), line.GetPosition(line.positionCount - 1));
+            first.transform.GetChild(1).position = new Vector3(50f, 0f, 0f);
+            first.Rebuild();
+            AssertPoint(new Vector3(9f, 0f, 3f), line.GetPosition(line.positionCount - 1));
+            second.transform.GetChild(1).position = new Vector3(9f, 0f, 8f);
+            second.Rebuild();
+            AssertPoint(new Vector3(9f, 0f, 8f), line.GetPosition(line.positionCount - 1));
+
+            drawer.Provider = null;
+            Assert.IsFalse(line.enabled);
+            Assert.IsFalse(drawer.IsInitialized);
+        }
+
+        [Test]
+        public void HiddenLine_StaysHiddenWhenThePathChanges_AndShowsTheChangeWhenAskedAgain()
+        {
+            PathData path = Between(Vector3.zero, new Vector3(5f, 0f, 0f));
+            LineRenderer line = Draw(path);
+            PathDataLineRenderer drawer = line.GetComponent<PathDataLineRenderer>();
+
+            drawer.SetVisible(false);
+            Assert.IsFalse(line.enabled);
+            path.transform.GetChild(1).position = new Vector3(5f, 0f, 9f);
+            path.Rebuild();
+            Assert.IsFalse(line.enabled, "A path change must not bring a hidden line back.");
+
+            drawer.SetVisible(true);
+            Assert.IsTrue(line.enabled);
+            AssertPoint(new Vector3(5f, 0f, 9f), line.GetPosition(line.positionCount - 1));
+        }
+
+        [Test]
+        public void ReleasedLine_IsHidden_AndNoLongerFollowsThePath()
+        {
+            PathData path = Between(Vector3.zero, new Vector3(5f, 0f, 0f));
+            LineRenderer line = Draw(path);
+            PathDataLineRenderer drawer = line.GetComponent<PathDataLineRenderer>();
+
+            drawer.Release();
+            Assert.IsFalse(drawer.IsInitialized);
+            Assert.IsFalse(line.enabled);
+            path.transform.GetChild(1).position = new Vector3(5f, 0f, 9f);
+            path.Rebuild();
+            Assert.IsFalse(line.enabled);
+
+            // Init takes it up again.
+            drawer.Init();
+            drawer.Refresh();
+            Assert.IsTrue(line.enabled);
+            AssertPoint(new Vector3(5f, 0f, 9f), line.GetPosition(line.positionCount - 1));
+        }
+
+        [Test]
+        public void EnablingTheComponentAgain_AppliesShowOnEnable()
+        {
+            PathData path = Between(Vector3.zero, new Vector3(5f, 0f, 0f));
+            LineRenderer line = Draw(path);
+            PathDataLineRenderer drawer = line.GetComponent<PathDataLineRenderer>();
+            System.Reflection.MethodInfo onEnable = typeof(PathDataLineRenderer).GetMethod("OnEnable",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            drawer.SetVisible(false);
+
+            // What Unity calls when the component is enabled again in Play Mode; Edit Mode does not.
+            onEnable.Invoke(drawer, null);
+            Assert.IsTrue(line.enabled, "Show On Enable is set by default.");
+
+            var serialized = new UnityEditor.SerializedObject(drawer);
+            serialized.FindProperty("_showOnEnable").boolValue = false;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            onEnable.Invoke(drawer, null);
+            Assert.IsFalse(line.enabled);
+        }
     }
 }

@@ -6,8 +6,6 @@ namespace Common.TransformPath.Editor
     [CustomEditor(typeof(PathWaypointSyncRegistry))]
     internal sealed class PathWaypointSyncRegistryEditor : UnityEditor.Editor
     {
-        private const float POSITION_SYNC_EPSILON_SQR =
-            PathLinkEditorUtility.POSITION_SYNC_EPSILON_SQR;
 
         private SerializedProperty _syncInEditorProperty;
         private SerializedProperty _groupsProperty;
@@ -50,9 +48,7 @@ namespace Common.TransformPath.Editor
                 EditorGUI.BeginDisabledGroup(Application.isPlaying);
                 if (GUILayout.Button("Align All Groups"))
                 {
-                    int count = PathWaypointSyncEditorUtility.AlignAllGroups(
-                        registry,
-                        POSITION_SYNC_EPSILON_SQR);
+                    int count = PathWaypointSyncEditorUtility.AlignAllGroups(registry);
                     Debug.Log(
                         $"PathWaypointSyncRegistry: aligned {count} group(s).",
                         registry);
@@ -71,10 +67,7 @@ namespace Common.TransformPath.Editor
                 if (first == null || !first.Enabled)
                     Debug.LogWarning("PathWaypointSyncRegistry: the first group is disabled.", registry);
                 else
-                    PathWaypointSyncEditorUtility.AlignGroupToFirstMember(
-                        first,
-                        POSITION_SYNC_EPSILON_SQR,
-                        PathWaypointSyncEditorUtility.BuildTransformToPathDataMap(registry.GetComponent<MultiPathData>()));
+                    PathWaypointSyncEditorUtility.AlignGroupToFirstMember(first);
                 PathEditorUndoUtility.RepaintScene();
             }
         }

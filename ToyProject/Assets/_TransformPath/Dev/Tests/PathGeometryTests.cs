@@ -283,5 +283,38 @@ namespace Common.TransformPath.Tests
             }
             return worst;
         }
+
+        [TestCase(EPathCurveType.Linear)]
+        [TestCase(EPathCurveType.SplineApproximating)]
+        [TestCase(EPathCurveType.SplineInterpolating)]
+        [TestCase(EPathCurveType.SplineInterpolatingCentripetal)]
+        public void PointsOnOneSpot_HaveNoLengthToBuild(EPathCurveType curve)
+        {
+            var spot = new Vector3(3f, 1f, -2f);
+
+            bool built = PathGeometryUtility.TryBuild(new[] { spot, spot, spot }, curve, 100,
+                new PathGeometryBuildBuffer(), null, out PathPolyline polyline, out string error);
+
+            Assert.IsFalse(built);
+            Assert.IsNull(polyline);
+            StringAssert.Contains("measurable path length", error);
+        }
+
+        [Test]
+        public void SegmentCountBelowTwo_AndAnUnknownCurve_AreRefused()
+        {
+            Vector3[] points = { Vector3.zero, Vector3.right };
+            var buffer = new PathGeometryBuildBuffer();
+
+            Assert.IsFalse(PathGeometryUtility.TryBuild(points, EPathCurveType.Linear, 1, buffer, null,
+                out PathPolyline polyline, out string error));
+            StringAssert.Contains("at least two", error);
+            Assert.IsFalse(PathGeometryUtility.TryBuild(points, (EPathCurveType)99, 100, buffer, null, out polyline, out error));
+            StringAssert.Contains("Curve type is invalid", error);
+            Assert.IsNull(polyline);
+            // The same buffer builds again after a refusal.
+            Assert.IsTrue(PathGeometryUtility.TryBuild(points, EPathCurveType.Linear, 100, buffer, null, out polyline, out error));
+            Assert.AreEqual(1f, polyline.Length, 1e-5f);
+        }
     }
 }

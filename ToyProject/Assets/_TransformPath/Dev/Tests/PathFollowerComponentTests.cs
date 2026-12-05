@@ -259,5 +259,172 @@ namespace Common.TransformPath.Tests
             Assert.AreEqual(0f, Vector3.Angle(Vector3.forward, turning.transform.forward), 0.01f);
             Assert.AreEqual(0f, Quaternion.Angle(start, fixedRotation.transform.rotation), 0.01f);
         }
+
+        private PathFollower ControlledFollower(out CharacterController controller)
+        {
+            var host = new GameObject("Controlled");
+            _objects.Add(host);
+            controller = host.AddComponent<CharacterController>();
+            PathFollower follower = host.AddComponent<PathFollower>();
+            follower.Initialize();
+            _driver.Register(follower);
+            return follower;
+        }
+
+        [Test]
+        public void CharacterController_StaysOffThroughAPause_AndComesBackOnStop()
+        {
+            PathData path = Line(100f, 4f);
+            PathFollower follower = ControlledFollower(out CharacterController controller);
+            follower.Play(PathPlaybackRequest.Single(path));
+            Frames(10);
+            Assert.IsFalse(controller.enabled, "Off while the follower moves.");
+
+            follower.Pause();
+            Frames(10);
+            Assert.IsFalse(controller.enabled, "A paused playback still owns the controller.");
+
+            follower.Resume();
+            Frames(10);
+            Assert.IsFalse(controller.enabled);
+
+            follower.Stop();
+            Assert.IsTrue(controller.enabled);
+        }
+
+        [Test]
+        public void CharacterController_StaysOffWhenAnEventPauses_AndComesBackWhenThePathEnds()
+        {
+            PathData path = Line(6f, 6f);
+            PathEventSettingSO pause = _scene.CreateEvent("pause");
+            pause.Lifecycle = EPathEventLifecycle.Pause;
+            _scene.SetEvents(path, (0.5f, pause));
+            PathFollower follower = ControlledFollower(out CharacterController controller);
+            follower.Play(PathPlaybackRequest.Single(path));
+
+            Frames(60);
+            Assert.AreEqual(EPathFollowerState.Paused, follower.State);
+            Assert.IsFalse(controller.enabled, "The frame that paused it must not give the controller back.");
+
+            follower.Resume();
+            Frames(60);
+            Assert.AreEqual(EPathFollowerState.Completed, follower.State);
+            Assert.IsTrue(controller.enabled, "The frame that completed it gives the controller back.");
+        }
+
+        [Test]
+        public void MovingFollower_GetsItsPositionAndRotationInTheSameFrame()
+        {
+            PathData path = _scene.CreatePath(PathMovementSettings.Speed(6f), EPathCurveType.Linear,
+                Vector3.zero, new Vector3(0f, 0f, 10f), new Vector3(10f, 0f, 10f));
+            PathFollower follower = CreateFollower();
+            follower.Play(PathPlaybackRequest.Single(path));
+
+            // Past the corner: on the second edge, facing along it.
+            Frames(120);
+
+            Assert.AreEqual(0.6f, follower.Progress, 1e-3f);
+            Assert.AreEqual(0f, Vector3.Distance(path.Sample(follower.Progress), follower.transform.position), 1e-4f);
+            Assert.AreEqual(0f, Vector3.Angle(Vector3.right, follower.transform.forward), 0.01f);
+        }
+
+        [Test]
+        public void SetSpeedAndSetDuration_FollowTheMovementTypeOfThePlayback()
+        {
+            PathData bySpeed = Line(100f, 2f);
+            PathData byTime = _scene.CreatePath(PathMovementSettings.Time(4f), EPathCurveType.Linear,
+                Vector3.zero, new Vector3(100f, 0f, 0f));
+            PathFollower follower = CreateFollower();
+            Assert.Throws<System.InvalidOperationException>(() => follower.SetSpeed(3f), "Nothing plays yet.");
+
+            follower.Play(PathPlaybackRequest.Single(bySpeed));
+            Assert.AreEqual(EPathMoveType.SpeedBased, follower.MoveType);
+            Assert.IsTrue(follower.SetSpeed(4f));
+            Assert.IsFalse(follower.SetSpeed(4f), "The same value changes nothing.");
+            Assert.AreEqual(4f, follower.Speed);
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => follower.SetSpeed(0f));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => follower.SetSpeed(float.NaN));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => follower.SetSpeed(10000f));
+            Assert.Throws<System.InvalidOperationException>(() => follower.SetDuration(3f));
+            Assert.AreEqual(4f, follower.Speed, "A refused value changes nothing.");
+            Frames(60);
+            Assert.AreEqual(0.04f, follower.Progress, 1e-4f);
+
+            follower.Play(PathPlaybackRequest.Single(byTime));
+            Assert.AreEqual(EPathMoveType.TimeBased, follower.MoveType);
+            Assert.IsTrue(follower.SetDuration(2f));
+            Assert.AreEqual(2f, follower.Duration);
+            Assert.Throws<System.InvalidOperationException>(() => follower.SetSpeed(3f));
+            Frames(60);
+            Assert.AreEqual(0.5f, follower.Progress, 1e-3f);
+        }
+
+        [Test]
+        public void PlaybackId_IsNewForEachPlay_KeptThroughSeekAndPause_AndZeroAfterTheEnd()
+        {
+            PathData path = Line(10f, 2f);
+            PathFollower follower = CreateFollower();
+            var states = new List<EPathFollowerState>();
+            int completed = 0;
+            follower.StateChanged += states.Add;
+            follower.Completed += () => completed++;
+            Assert.AreEqual(0UL, follower.PlaybackId);
+
+            follower.Play(PathPlaybackRequest.Single(path));
+            ulong first = follower.PlaybackId;
+            Frames(10);
+            follower.Play(PathPlaybackRequest.Single(path));
+            ulong second = follower.PlaybackId;
+
+            Assert.AreNotEqual(0UL, first);
+            Assert.AreNotEqual(0UL, second);
+            Assert.AreNotEqual(first, second);
+            // Replacing a moving playback: still Moving, so no state change, and the replaced one never completes.
+            CollectionAssert.AreEqual(new[] { EPathFollowerState.Moving }, states);
+            Assert.AreEqual(0, completed);
+
+            follower.Seek(0.5f);
+            follower.Pause();
+            Assert.AreEqual(second, follower.PlaybackId);
+            follower.Resume();
+            Frames(200);
+
+            Assert.AreEqual(EPathFollowerState.Completed, follower.State);
+            Assert.AreEqual(0UL, follower.PlaybackId);
+            Assert.AreEqual(1, completed);
+        }
+
+        [Test]
+        public void SeekAndSeekSegment_RefuseWhatTheyCannotReach()
+        {
+            PathData first = Line(10f, 2f);
+            PathData second = _scene.CreatePath(PathMovementSettings.Speed(2f), EPathCurveType.Linear,
+                new Vector3(10f, 0f, 0f), new Vector3(10f, 0f, 10f));
+            MultiPathData sequence = _scene.CreateSequence();
+            sequence.SetSegments(new[] { new PathSegmentAuthoring(first), new PathSegmentAuthoring(second) });
+            PathFollower follower = CreateFollower();
+            Assert.Throws<System.InvalidOperationException>(() => follower.Seek(0.5f), "Nothing plays yet.");
+
+            follower.Play(PathPlaybackRequest.Single(first));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => follower.Seek(float.NaN));
+            Assert.Throws<System.InvalidOperationException>(() => follower.SeekSegment(0, 0.5f), "A single path has no segments to seek.");
+            Assert.IsTrue(follower.Seek(2f), "Beyond the end is the end.");
+            Assert.AreEqual(1f, follower.Progress);
+
+            follower.Play(PathPlaybackRequest.Sequence(sequence));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => follower.SeekSegment(2, 0f));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => follower.SeekSegment(-1, 0f));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => follower.SeekSegment(0, float.NaN));
+            Assert.AreEqual(0f, follower.Progress, "A refused Seek changes nothing.");
+
+            // The end of a segment is the start of the next one.
+            Assert.IsTrue(follower.SeekSegment(0, 1f));
+            Assert.AreEqual(1, follower.SegmentIndex);
+            Assert.AreEqual(0f, follower.SegmentProgress);
+            // The end of the last segment is the end of the route.
+            Assert.IsTrue(follower.SeekSegment(1, 1f));
+            Assert.AreEqual(1, follower.SegmentIndex);
+            Assert.AreEqual(1f, follower.Progress);
+        }
     }
 }

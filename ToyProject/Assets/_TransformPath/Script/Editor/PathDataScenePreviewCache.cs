@@ -14,7 +14,6 @@ namespace Common.TransformPath.Editor
         static PathDataScenePreviewCache()
         {
             PathEditorChangeMonitor.StructureChanged += RemoveDestroyedPaths;
-            PathEditorChangeMonitor.Updated += RemoveDestroyedPaths;
             PathEditorChangeMonitor.BeforeReload += BeforeReload;
             EditorApplication.playModeStateChanged += PlayModeChanged;
         }

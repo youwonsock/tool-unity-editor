@@ -200,5 +200,28 @@ namespace Common.TransformPath.Tests
             Assert.Greater(ahead.Follower.Progress, 0.5f);
             Assert.Greater(behind.Follower.Progress, 0.1f);
         }
+
+        [Test]
+        public void Own_PlaysAnyProviderHeldAsItsBaseType_WithItsOwnMovement()
+        {
+            PathData path = Line(10f, 2f);
+            MultiPathData sequence = TwoSegments(PathMovementSettings.Speed(2f), PathMovementSettings.Speed(8f));
+            var host = new GameObject("Shape");
+            _objects.Add(host);
+            TestCircleShape shape = host.AddComponent<TestCircleShape>();
+            PathFollower follower = CreateFollower();
+
+            foreach (PathProviderBehaviour provider in new PathProviderBehaviour[] { path, sequence, shape })
+            {
+                follower.Play(PathPlaybackRequest.Own(provider, true).StartingAt(0.25f));
+
+                Assert.AreSame(provider, follower.CurrentProvider);
+                Assert.AreEqual(0.25f, follower.Progress, 1e-5f);
+                // Playing it again from what the follower holds needs no knowledge of its type.
+                Assert.IsTrue(follower.Play(PathPlaybackRequest.Own(follower.CurrentProvider)));
+                Assert.AreEqual(0f, follower.Progress);
+            }
+            Assert.Throws<System.ArgumentNullException>(() => follower.Play(PathPlaybackRequest.Own(null)));
+        }
     }
 }

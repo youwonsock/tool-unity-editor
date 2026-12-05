@@ -312,7 +312,7 @@ namespace Common.TransformPath.Tests
             groups.ApplyModifiedPropertiesWithoutUndo();
 
             // A build of this sequence would log that segment 1 has no PathData; the test fails on any error.
-            Assert.AreEqual(1, PathWaypointSyncEditorUtility.AlignAllGroups(registry, 1e-6f));
+            Assert.AreEqual(1, PathWaypointSyncEditorUtility.AlignAllGroups(registry));
             Assert.AreEqual(path.PathPoints[0].position, outside.position);
         }
 
@@ -476,6 +476,27 @@ namespace Common.TransformPath.Tests
 
             foreach (MultiPathData sequence in sequences)
                 Assert.AreEqual(EPathSegmentMovementSource.Override, sequence.GetAuthoringSegment(2).MovementSource);
+        }
+
+        [Test]
+        public void SnapToGround_WithAMissingPoint_SnapsTheOthers()
+        {
+            GameObject ground = Track(GameObject.CreatePrimitive(PrimitiveType.Cube));
+            ground.transform.position = Away + new Vector3(0f, -0.5f, 0f);
+            ground.transform.localScale = new Vector3(20f, 1f, 20f);
+            PathData path = PathAt(Away + new Vector3(0f, 5f, 0f), Away + new Vector3(5f, 5f, 0f));
+            var serialized = new SerializedObject(path);
+            SerializedProperty points = serialized.FindProperty("_pathPoints");
+            points.InsertArrayElementAtIndex(1);
+            points.GetArrayElementAtIndex(1).objectReferenceValue = null;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            Assert.AreEqual(3, path.PathPoints.Count);
+            Assert.IsNull(path.PathPoints[1]);
+
+            PathPointTools.SnapToGround(new List<PathData> { path });
+
+            Assert.AreEqual(0f, path.PathPoints[0].position.y, 1e-4f);
+            Assert.AreEqual(0f, path.PathPoints[2].position.y, 1e-4f);
         }
     }
 }

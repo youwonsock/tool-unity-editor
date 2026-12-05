@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 
 namespace Common.TransformPath
 {
@@ -67,9 +68,21 @@ namespace Common.TransformPath
             { new List<FrameEntry>(32), new List<FrameEntry>(4), new List<FrameEntry>(32) };
         // A driver-wide counter keeps remove/re-register distinguishable even
         // when PlaybackId is unchanged.
+        // Looked up several times per object per frame. An object registers and leaves as the
+        // same instance, so identity decides; the default comparer would ask Unity each time
+        // whether a component is alive.
         private readonly Dictionary<IPathRuntimeTickable, ulong> _registrationVersions =
-            new Dictionary<IPathRuntimeTickable, ulong>(32);
+            new Dictionary<IPathRuntimeTickable, ulong>(32, ReferenceComparer.Instance);
         private ulong _nextRegistrationVersion;
+
+        private sealed class ReferenceComparer : IEqualityComparer<IPathRuntimeTickable>
+        {
+            public static readonly ReferenceComparer Instance = new ReferenceComparer();
+
+            public bool Equals(IPathRuntimeTickable left, IPathRuntimeTickable right) => ReferenceEquals(left, right);
+
+            public int GetHashCode(IPathRuntimeTickable item) => RuntimeHelpers.GetHashCode(item);
+        }
 
         /// <summary>What went wrong in the last Tick. Each failing object still lets the others run.</summary>
         public List<Exception> Faults { get; } = new List<Exception>();
@@ -92,7 +105,17 @@ namespace Common.TransformPath
             if (item == null || !_registrationVersions.Remove(item))
                 return;
             for (int phase = 0; phase < Phases.Length; phase++)
-                _items[phase].Remove(item);
+            {
+                List<IPathRuntimeTickable> items = _items[phase];
+                for (int i = 0; i < items.Count; i++)
+                {
+                    if (!ReferenceEquals(items[i], item))
+                        continue;
+                    // The order of the others is the order they tick in.
+                    items.RemoveAt(i);
+                    break;
+                }
+            }
         }
 
         public void Tick(float deltaTime, int frameId)

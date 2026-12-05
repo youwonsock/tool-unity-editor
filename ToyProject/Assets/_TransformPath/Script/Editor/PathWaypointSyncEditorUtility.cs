@@ -7,14 +7,8 @@ namespace Common.TransformPath.Editor
     {
         private const string SYNC_WAYPOINT_UNDO = "Sync Waypoint Group";
 
-        private static readonly List<Transform> Moved = new List<Transform>();
-
         /// <summary>After a drag, the group follows the member that moved the most.</summary>
-        public static bool TrySyncGroupByMovement(
-            PathWaypointSyncGroup group,
-            Vector3[] memberSnapshots,
-            float epsilonSqr,
-            Dictionary<Transform, PathData> transformToPathData)
+        public static bool TrySyncGroupByMovement(PathWaypointSyncGroup group, Vector3[] memberSnapshots)
         {
             if (group == null || !group.Enabled || memberSnapshots == null)
                 return false;
@@ -22,15 +16,11 @@ namespace Common.TransformPath.Editor
             if (members == null || CountValid(members) < 2)
                 return false;
 
-            int source = PathPointSync.FindMovedSource(members, memberSnapshots, epsilonSqr);
-            return source >= 0
-                && AlignGroupToSource(group, members[source], epsilonSqr, transformToPathData);
+            int source = PathPointSync.FindMovedSource(members, memberSnapshots);
+            return source >= 0 && AlignGroupToSource(group, members[source]);
         }
 
-        public static bool AlignGroupToFirstMember(
-            PathWaypointSyncGroup group,
-            float epsilonSqr,
-            Dictionary<Transform, PathData> transformToPathData)
+        public static bool AlignGroupToFirstMember(PathWaypointSyncGroup group)
         {
             if (group == null || !group.Enabled)
                 return false;
@@ -41,70 +31,26 @@ namespace Common.TransformPath.Editor
             for (int i = 0; i < members.Length; i++)
             {
                 if (members[i] != null)
-                    return AlignGroupToSource(group, members[i], epsilonSqr, transformToPathData);
+                    return AlignGroupToSource(group, members[i]);
             }
             return false;
         }
 
-        /// <summary>Moves every member onto the source and marks the paths that changed.</summary>
-        public static bool AlignGroupToSource(
-            PathWaypointSyncGroup group,
-            Transform source,
-            float epsilonSqr,
-            Dictionary<Transform, PathData> transformToPathData)
+        /// <summary>
+        /// Moves every member onto the source. Each moved point is recorded for Undo and
+        /// marked dirty by itself; the paths that use it hold the same data as before.
+        /// </summary>
+        public static bool AlignGroupToSource(PathWaypointSyncGroup group, Transform source)
         {
-            if (group == null || source == null || group.Members == null)
-                return false;
-
-            Moved.Clear();
-            if (PathPointSync.AlignTo(group.Members, source, epsilonSqr, SYNC_WAYPOINT_UNDO, Moved) == 0)
-                return false;
-            var affectedPathDatas = new HashSet<PathData>();
-            for (int i = 0; i < Moved.Count; i++)
-                CollectPathData(Moved[i], transformToPathData, affectedPathDatas);
-            CollectPathData(source, transformToPathData, affectedPathDatas);
-            foreach (PathData pathData in affectedPathDatas)
-                PathEditorUndoUtility.MarkDirty(pathData);
-            return true;
+            return group != null && source != null && group.Members != null
+                && PathPointSync.AlignTo(group.Members, source, SYNC_WAYPOINT_UNDO) > 0;
         }
 
-        public static Dictionary<Transform, PathData> BuildTransformToPathDataMap(
-            MultiPathData multiPathData)
-        {
-            Dictionary<Transform, PathData> map = new Dictionary<Transform, PathData>();
-            if (multiPathData == null)
-                return map;
-
-            List<PathData> pathDatas = PathEditorSerializationUtility.GetPathDatas(multiPathData);
-            for (int pathIndex = 0; pathIndex < pathDatas.Count; pathIndex++)
-            {
-                PathData pathData = pathDatas[pathIndex];
-                if (pathData == null)
-                    continue;
-
-                List<Transform> points = PathEditorSerializationUtility.GetPathPoints(pathData);
-                for (int pointIndex = 0; pointIndex < points.Count; pointIndex++)
-                {
-                    Transform point = points[pointIndex];
-                    if (point == null)
-                        continue;
-                    map[point] = pathData;
-                }
-            }
-
-            return map;
-        }
-
-        public static int AlignAllGroups(
-            PathWaypointSyncRegistry registry,
-            float epsilonSqr)
+        public static int AlignAllGroups(PathWaypointSyncRegistry registry)
         {
             if (registry == null)
                 return 0;
 
-            MultiPathData multiPathData = registry.GetComponent<MultiPathData>();
-            Dictionary<Transform, PathData> transformToPathData =
-                BuildTransformToPathDataMap(multiPathData);
             IReadOnlyList<PathWaypointSyncGroup> groups = registry.Groups;
             int alignCount = 0;
 
@@ -114,7 +60,7 @@ namespace Common.TransformPath.Editor
                 if (group == null || !group.Enabled)
                     continue;
 
-                if (AlignGroupToFirstMember(group, epsilonSqr, transformToPathData))
+                if (AlignGroupToFirstMember(group))
                     alignCount++;
             }
 
@@ -175,18 +121,6 @@ namespace Common.TransformPath.Editor
                     count++;
             }
             return count;
-        }
-
-        private static void CollectPathData(
-            Transform member,
-            Dictionary<Transform, PathData> transformToPathData,
-            HashSet<PathData> affectedPathDatas)
-        {
-            if (member == null || affectedPathDatas == null || transformToPathData == null)
-                return;
-
-            if (transformToPathData.TryGetValue(member, out PathData pathData) && pathData != null)
-                affectedPathDatas.Add(pathData);
         }
     }
 }

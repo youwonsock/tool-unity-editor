@@ -276,6 +276,12 @@ namespace Common.TransformPath
         /// <summary>The normalized direction of travel at the current position.</summary>
         public bool TryEvaluateDirection(PathRoute session, out Vector3 direction)
         {
+            return TryEvaluateDirection(session, session.Sample(Segment, Normalized), out direction);
+        }
+
+        /// <summary>The same, for a caller that already sampled the current position.</summary>
+        public bool TryEvaluateDirection(PathRoute session, Vector3 position, out Vector3 direction)
+        {
             direction = Vector3.zero;
             float length = session.GetLength(Segment);
             // Look ahead by distance so a short path has as usable a direction
@@ -283,7 +289,6 @@ namespace Common.TransformPath
             float lookAhead = Mathf.Min(1f, Mathf.Max(
                 MIN_DIRECTION_LOOK_AHEAD,
                 MIN_DIRECTION_LOOK_AHEAD_DISTANCE / length));
-            Vector3 position = session.Sample(Segment, Normalized);
             Vector3 ahead = session.Sample(Segment, Mathf.Min(1f, Normalized + lookAhead));
             Vector3 delta = ahead - position;
 

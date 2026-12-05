@@ -15,6 +15,7 @@ namespace Common.TransformPath.Tests
     public sealed class PathAllocationTests : PathDriverTestBase
     {
         private const int REPEATS = 16;
+        private const int BATCHES = 3;
 
         // The profiler's own counter, as the test framework's AllocatingGCMemory constraint reads it.
         private static int CountAllocations(Action action)
@@ -36,18 +37,30 @@ namespace Common.TransformPath.Tests
             return recorder.sampleBlockCount;
         }
 
-        // The allocations of REPEATS calls together. The action runs once first, so
-        // buffers that grow once and code that compiles once are not counted.
+        // The allocations of REPEATS calls together, in the quietest of a few batches.
+        // What the code allocates on every call shows in every batch. What happens once
+        // does not: a buffer growing, a path run for the first time, or an allocation
+        // that only fell into the counter's window. A queue's frame showed one of those
+        // in some runs and none in others; the action also runs once before any batch.
         private static int Measure(string name, Action action)
         {
             action();
-            int count = CountAllocations(() =>
+            Action batch = () =>
             {
                 for (int i = 0; i < REPEATS; i++)
                     action();
-            });
-            Debug.Log($"ALLOC {name}: {count / (float)REPEATS:0.##} allocations per call");
-            return count;
+            };
+            int quietest = int.MaxValue;
+            int noisiest = 0;
+            for (int i = 0; i < BATCHES; i++)
+            {
+                int count = CountAllocations(batch);
+                quietest = Mathf.Min(quietest, count);
+                noisiest = Mathf.Max(noisiest, count);
+            }
+            Debug.Log($"ALLOC {name}: {quietest / (float)REPEATS:0.##} allocations per call"
+                + (noisiest != quietest ? $" (one batch counted {noisiest} in {REPEATS} calls)" : string.Empty));
+            return quietest;
         }
 
         private PathData Spline()
@@ -123,19 +136,20 @@ namespace Common.TransformPath.Tests
         {
             PathData line = Line(10f, 2f);
             Transform lineEnd = line.transform.GetChild(1);
-            Measure("PathData Linear, 200 samples: Rebuild, geometry changed", () =>
+            // What a changed geometry has to make: the samples, their distances and the polyline.
+            Assert.LessOrEqual(Measure("PathData Linear, 200 samples: Rebuild, geometry changed", () =>
             {
                 lineEnd.position += Vector3.forward;
                 line.Rebuild();
-            });
+            }), 3 * REPEATS);
 
             PathData spline = Spline();
             Transform splineEnd = spline.transform.GetChild(4);
-            Measure("PathData Catmull-Rom, 500 samples: Rebuild, geometry changed", () =>
+            Assert.LessOrEqual(Measure("PathData Catmull-Rom, 500 samples: Rebuild, geometry changed", () =>
             {
                 splineEnd.position += Vector3.forward;
                 spline.Rebuild();
-            });
+            }), 3 * REPEATS);
 
             PathData first = Line(10f, 2f);
             PathData second = _scene.CreatePath(PathMovementSettings.Speed(2f), EPathCurveType.Linear,
@@ -143,18 +157,20 @@ namespace Common.TransformPath.Tests
             MultiPathData sequence = _scene.CreateSequence();
             sequence.SetSegments(new[] { new PathSegmentAuthoring(first), new PathSegmentAuthoring(second) });
             Transform secondEnd = second.transform.GetChild(1);
-            Measure("MultiPathData, 2 segments: one path's geometry changed (both rebuild)", () =>
+            // The path's three, the listener list read when it tells the sequence, the sequence's
+            // two arrays, and in Edit Mode the list of paths that never woke.
+            Assert.LessOrEqual(Measure("MultiPathData, 2 segments: one path's geometry changed (both rebuild)", () =>
             {
                 secondEnd.position += Vector3.forward;
                 second.Rebuild();
-            });
+            }), 9 * REPEATS);
 
             TestCircleShape shape = Circle();
-            Measure("Shape: Rebuild, geometry changed", () =>
+            Assert.AreEqual(0, Measure("Shape: Rebuild, geometry changed", () =>
             {
                 shape.transform.position += Vector3.forward;
                 shape.Rebuild();
-            });
+            }));
         }
 
         [Test]
@@ -166,12 +182,13 @@ namespace Common.TransformPath.Tests
             Assert.AreEqual(0, Measure("1 follower on a path: one frame", () => Frames(1)), "1 follower on a path: one frame");
 
             Transform end = path.transform.GetChild(1);
-            Measure("1 follower on a path that changes every frame: Rebuild and one frame", () =>
+            // The path's three and the follower's new route: the route, its segment and its starts.
+            Assert.LessOrEqual(Measure("1 follower on a path that changes every frame: Rebuild and one frame", () =>
             {
                 end.position += Vector3.forward;
                 path.Rebuild();
                 Frames(1);
-            });
+            }), 6 * REPEATS);
         }
 
         [Test]

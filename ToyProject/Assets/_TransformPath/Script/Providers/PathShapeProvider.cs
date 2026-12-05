@@ -137,7 +137,9 @@ namespace Common.TransformPath
                 || !Mathf.Approximately(length, _length);
             definitionChanged = firstBuild || !(movementKept || movement.IsSameAs(_movement));
             _length = length;
-            _movement = movement;
+            // Kept while it counts as the same, so small changes add up against the published one.
+            if (definitionChanged)
+                _movement = movement;
             _built = true;
             _failed = false;
             _geometryUnpublished = false;
@@ -175,8 +177,9 @@ namespace Common.TransformPath
         {
             int steps = Mathf.Max(1, sampledSteps);
             EnsureLineCapacity(ref buffer, steps + 1);
+            // The last point is the length itself: the division can come back one float step past it.
             for (int i = 0; i <= steps; i++)
-                buffer[i] = Evaluate(_length * i / steps);
+                buffer[i] = Evaluate(i == steps ? _length : _length * i / steps);
             return steps + 1;
         }
 

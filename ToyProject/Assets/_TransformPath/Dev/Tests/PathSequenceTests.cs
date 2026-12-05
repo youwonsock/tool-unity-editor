@@ -380,5 +380,136 @@ namespace Common.TransformPath.Tests
             CollectionAssert.AreEqual(new[] { "b@0.200", "a@0.600", "c@0.600", "d@0.995" }, order);
             Assert.IsFalse(path.SortPathEventsByNormalizedTime());
         }
+
+        [Test]
+        public void SequenceAskedToRebuildByAListenerOfAPathItBuilds_PublishesEachSegmentOnce()
+        {
+            PathData first = Line(10f, 2f);
+            PathData second = UnbuiltPath(new Vector3(10f, 0f, 0f), new Vector3(10f, 0f, 5f));
+            MultiPathData sequence = _scene.CreateSequence();
+            // The sequence builds this path itself; the listener then asks for the sequence's build inside it.
+            second.PathChanged += sequence.Rebuild;
+
+            sequence.SetSegments(new[] { new PathSegmentAuthoring(first), new PathSegmentAuthoring(second) });
+
+            Assert.IsTrue(sequence.IsReady);
+            Assert.AreEqual(2, sequence.SegmentCount);
+            Assert.AreEqual(15f, sequence.PathLength, 1e-4f);
+            Assert.AreEqual(15f, sequence.GetRoute().TotalLength, 1e-4f);
+        }
+
+        [Test]
+        public void SequenceWhoseSegmentsAreReplacedByAListenerOfAPathItBuilds_BuildsTheNewSegments()
+        {
+            PathData first = Line(10f, 2f);
+            PathData second = UnbuiltPath(new Vector3(10f, 0f, 0f), new Vector3(10f, 0f, 5f));
+            MultiPathData sequence = _scene.CreateSequence();
+            bool replaced = false;
+            second.PathChanged += () =>
+            {
+                if (replaced)
+                    return;
+                replaced = true;
+                sequence.SetSegments(new[] { new PathSegmentAuthoring(second) });
+            };
+
+            sequence.SetSegments(new[] { new PathSegmentAuthoring(first), new PathSegmentAuthoring(second) });
+
+            Assert.IsTrue(sequence.IsReady);
+            Assert.AreEqual(1, sequence.SegmentCount);
+            Assert.AreEqual(5f, sequence.PathLength, 1e-4f);
+        }
+
+        [Test]
+        public void PathSettings_RefuseValuesTheyCannotBuildFrom()
+        {
+            PathData path = Line(10f, 2f);
+            int revision = path.Revision;
+
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => path.SegmentCount = 1);
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => path.CurveType = (EPathCurveType)99);
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => path.MovementSettings = PathMovementSettings.Speed(0f));
+            Assert.Throws<System.ArgumentException>(() => path.MovementSettings =
+                PathMovementSettings.Time(2f, new AnimationCurve(new Keyframe(0f, 0f), new Keyframe(1f, 0.5f))));
+            Assert.Throws<System.ArgumentNullException>(() => path.SetPathPoints(null));
+            Assert.Throws<System.ArgumentException>(() => path.SetControlPoints(new[] { Vector3.zero }));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() =>
+                path.SetControlPoints(new[] { Vector3.zero, new Vector3(float.NaN, 0f, 0f) }));
+
+            Assert.AreEqual(revision, path.Revision, "A refused value builds nothing.");
+            Assert.AreEqual(10f, path.PathLength, 1e-4f);
+        }
+
+        [Test]
+        public void CurveTypeAndSegmentCountChangedWhileItPlays_AreGeometryChanges()
+        {
+            PathData path = _scene.CreatePath(PathMovementSettings.Speed(2f), EPathCurveType.Linear,
+                Vector3.zero, new Vector3(10f, 0f, 0f), new Vector3(10f, 0f, 10f), new Vector3(20f, 0f, 10f));
+            PathFollower follower = CreateFollower();
+            follower.Play(PathPlaybackRequest.Single(path));
+            Frames(10);
+            int revision = path.Revision;
+            int definition = path.DefinitionRevision;
+
+            path.CurveType = EPathCurveType.SplineInterpolatingCentripetal;
+            Frames(10);
+            path.SegmentCount = 50;
+            Frames(10);
+
+            Assert.AreEqual(revision + 2, path.Revision);
+            Assert.AreEqual(definition, path.DefinitionRevision);
+            Assert.AreEqual(EPathFollowerState.Moving, follower.State);
+            Assert.AreEqual(0f, Vector3.Distance(path.Sample(follower.Progress), follower.transform.position), 1e-4f);
+        }
+
+        [Test]
+        public void SamplePointsAndLength_AreReadOnlyFromAReadyPath_AndWithinTheirRange()
+        {
+            PathData path = Line(10f, 2f);
+            PathData unbuilt = UnbuiltPath(Vector3.zero, new Vector3(5f, 0f, 0f));
+
+            Assert.AreEqual(Vector3.zero, path.GetSamplePoint(0));
+            Assert.AreEqual(0f, Vector3.Distance(new Vector3(10f, 0f, 0f), path.GetSamplePoint(path.SamplePointCount - 1)), 1e-5f);
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => path.GetSamplePoint(-1));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => path.GetSamplePoint(path.SamplePointCount));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => path.Sample(float.NaN));
+            Assert.AreEqual(new Vector3(10f, 0f, 0f), path.Sample(5f), "Beyond 1 is the end.");
+
+            Assert.IsFalse(unbuilt.IsReady);
+            Assert.Throws<System.InvalidOperationException>(() => unbuilt.GetSamplePoint(0));
+            Assert.Throws<System.InvalidOperationException>(() => { float length = unbuilt.PathLength; });
+            Assert.Throws<System.InvalidOperationException>(() => { int count = unbuilt.SamplePointCount; });
+            Assert.Throws<System.InvalidOperationException>(() => unbuilt.Sample(0.5f));
+        }
+
+        [Test]
+        public void Sequence_ReportsItsSegments_AndSamplesAcrossThem()
+        {
+            PathData first = Line(10f, 2f);
+            PathData second = _scene.CreatePath(PathMovementSettings.Time(3f), EPathCurveType.Linear,
+                new Vector3(10f, 0f, 0f), new Vector3(10f, 0f, 5f));
+            MultiPathData sequence = _scene.CreateSequence();
+            Assert.AreEqual(0, sequence.AuthoringSegmentCount);
+            Assert.Throws<System.InvalidOperationException>(() => { int count = sequence.SegmentCount; });
+
+            sequence.SetSegments(new[] { new PathSegmentAuthoring(first), new PathSegmentAuthoring(second, PathMovementSettings.Speed(7f)) });
+
+            Assert.AreEqual(2, sequence.SegmentCount);
+            Assert.AreEqual(2, sequence.AuthoringSegmentCount);
+            Assert.AreSame(second, sequence.GetSegmentPath(1));
+            Assert.AreSame(second, sequence.GetAuthoringSegment(1).Path);
+            Assert.AreEqual(EPathSegmentMovementSource.Override, sequence.GetAuthoringSegment(1).MovementSource);
+            Assert.AreEqual(10f, sequence.GetSegmentStartDistance(1), 1e-4f);
+            Assert.AreEqual(5f, sequence.GetSegmentLength(1), 1e-4f);
+            Assert.AreEqual(2f, sequence.GetSegmentMovement(0).Value, "The first segment takes its path's own movement.");
+            Assert.AreEqual(7f, sequence.GetSegmentMovement(1).Value, "The second one overrides it.");
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => sequence.GetSegmentPath(2));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => sequence.GetAuthoringSegment(-1));
+
+            Assert.AreEqual(Vector3.zero, sequence.Sample(0f));
+            Assert.AreEqual(0f, Vector3.Distance(new Vector3(5f, 0f, 0f), sequence.Sample(1f / 3f)), 1e-4f);
+            Assert.AreEqual(0f, Vector3.Distance(new Vector3(10f, 0f, 2.5f), sequence.Sample(12.5f / 15f)), 1e-4f);
+            Assert.AreEqual(0f, Vector3.Distance(new Vector3(10f, 0f, 5f), sequence.Sample(1f)), 1e-5f);
+        }
     }
 }

@@ -8,19 +8,13 @@ namespace Common.TransformPath.Editor
     [InitializeOnLoad]
     internal static class PathWaypointSyncLinker
     {
-        private const float POSITION_SYNC_EPSILON_SQR =
-            PathLinkEditorUtility.POSITION_SYNC_EPSILON_SQR;
-
         private sealed class TrackedRegistry : IPathTrackedTarget
         {
             private readonly List<PathWaypointSyncGroup> _groups = new List<PathWaypointSyncGroup>();
             private readonly List<Vector3[]> _groupSnapshots = new List<Vector3[]>();
-            private Dictionary<Transform, PathData> _transformToPathData =
-                new Dictionary<Transform, PathData>();
             private string _structureSignature = string.Empty;
 
             public PathWaypointSyncRegistry Target { get; }
-            public MultiPathData MultiPathData { get; private set; }
             public int Id { get; }
             public bool IsAlive => Target != null;
 
@@ -37,14 +31,8 @@ namespace Common.TransformPath.Editor
                     _structureSignature = string.Empty;
                     _groups.Clear();
                     _groupSnapshots.Clear();
-                    _transformToPathData.Clear();
-                    MultiPathData = null;
                     return;
                 }
-
-                MultiPathData = Target.GetComponent<MultiPathData>();
-                _transformToPathData =
-                    PathWaypointSyncEditorUtility.BuildTransformToPathDataMap(MultiPathData);
 
                 _groups.Clear();
                 IReadOnlyList<PathWaypointSyncGroup> sourceGroups = Target.Groups;
@@ -82,11 +70,7 @@ namespace Common.TransformPath.Editor
                         continue;
 
                     Vector3[] snapshots = _groupSnapshots[groupIndex];
-                    if (PathWaypointSyncEditorUtility.TrySyncGroupByMovement(
-                            group,
-                            snapshots,
-                            POSITION_SYNC_EPSILON_SQR,
-                            _transformToPathData))
+                    if (PathWaypointSyncEditorUtility.TrySyncGroupByMovement(group, snapshots))
                         syncedAny = true;
                 }
 
@@ -174,7 +158,8 @@ namespace Common.TransformPath.Editor
         private static readonly PathTrackedTargets<PathWaypointSyncRegistry, TrackedRegistry> TARGETS =
             new PathTrackedTargets<PathWaypointSyncRegistry, TrackedRegistry>(
                 target => new TrackedRegistry(target),
-                changed => changed is MultiPathData || changed is PathData || changed is PathWaypointSyncRegistry,
+                // Only the registry's own data decides its groups; a path's points are the group's Transforms already.
+                changed => changed is PathWaypointSyncRegistry,
                 HandleUndoRedo);
 
         // The static field subscribes to the change monitor when the Editor loads.

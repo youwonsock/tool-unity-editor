@@ -126,5 +126,42 @@ namespace Common.TransformPath.Tests
             Tick();
             Assert.AreEqual(0, _driver.Faults.Count);
         }
+
+        private sealed class OrderedTickable : IPathRuntimeTickable
+        {
+            private readonly System.Collections.Generic.List<string> _log;
+            private readonly string _name;
+
+            public OrderedTickable(string name, System.Collections.Generic.List<string> log)
+            {
+                _name = name;
+                _log = log;
+            }
+
+            public EPathTickPhases Phases => EPathTickPhases.Effects | EPathTickPhases.Movement;
+            public ulong PlaybackId => 0UL;
+            public void Tick(EPathTickPhase phase, float deltaTime, int frameId) => _log.Add($"{phase} {_name}");
+            public void OnTickFault() { }
+        }
+
+        [Test]
+        public void ObjectsTick_InTheOrderTheyRegistered_AlsoAfterOneLeft()
+        {
+            var log = new System.Collections.Generic.List<string>();
+            var a = new OrderedTickable("a", log);
+            var b = new OrderedTickable("b", log);
+            var c = new OrderedTickable("c", log);
+            _driver.Register(a);
+            _driver.Register(b);
+            _driver.Register(c);
+            // Registering twice changes nothing; neither does a second removal.
+            _driver.Register(a);
+            _driver.Unregister(b);
+            _driver.Unregister(b);
+
+            Tick();
+
+            CollectionAssert.AreEqual(new[] { "Effects a", "Effects c", "Movement a", "Movement c" }, log);
+        }
     }
 }

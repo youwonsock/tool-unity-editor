@@ -51,6 +51,9 @@ namespace Common.TransformPath.Samples
         private bool _multiWasMovingWhenHidden;
         private bool _shapeWasMovingWhenHidden;
         private bool _completionEventsSubscribed;
+        // The board's text is built anew each time it is shown.
+        private const float STATUS_INTERVAL = 0.1f;
+        private float _statusCountdown;
         private ETransformPathShowcaseLane _activeLane = ETransformPathShowcaseLane.Normal;
 
         public bool IsPaused => _isPaused;
@@ -137,6 +140,11 @@ namespace Common.TransformPath.Samples
             if (Input.GetKeyDown(KeyCode.RightArrow))
                 SeekForward();
 
+            // Ten times a second reads the same on screen as every frame, and makes a tenth of the strings.
+            _statusCountdown -= Time.unscaledDeltaTime;
+            if (_statusCountdown > 0f)
+                return;
+            _statusCountdown = STATUS_INTERVAL;
             _board?.Render(GetActiveStatusText());
         }
 

@@ -66,8 +66,13 @@ namespace Common.TransformPath
             return new PathPlaybackRequest(EKind.Aggregate, provider, movement, loop);
         }
 
-        /// <summary>Any provider with its own movement: a path, a sequence or a shape.</summary>
-        internal static PathPlaybackRequest Own(PathProviderBehaviour provider, bool loop)
+        /// <summary>
+        /// Plays any provider with its own movement, as <see cref="Single"/>,
+        /// <see cref="Sequence"/> and <see cref="Shape"/> do for their type. For a
+        /// provider held as its base type, such as <see cref="PathFollower.CurrentProvider"/>
+        /// or <see cref="QueuedPathManager.RouteProvider"/>.
+        /// </summary>
+        public static PathPlaybackRequest Own(PathProviderBehaviour provider, bool loop = false)
         {
             return new PathPlaybackRequest(EKind.Provider, provider, default(PathMovementSettings), loop);
         }

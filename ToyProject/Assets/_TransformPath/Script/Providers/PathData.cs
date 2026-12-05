@@ -71,6 +71,11 @@ namespace Common.TransformPath
             }
         }
 
+        /// <summary>
+        /// How many steps the curve is sampled in (at least two); the authored value, readable
+        /// before a build. Not the number of sample points, which is <see cref="SamplePointCount"/>,
+        /// and not what <see cref="MultiPathData.SegmentCount"/> counts.
+        /// </summary>
         public int SegmentCount
         {
             get => _segmentCount;
@@ -294,9 +299,14 @@ namespace Common.TransformPath
                 || !(movementKept || movement.IsSameAs(_movement))
                 || !PathRuntimeEvent.AreSame(_events, events);
             _polyline = polyline;
-            _movement = movement;
-            _events = events;
-            _authoredEvents = authoredEvents;
+            // A definition that counts as the same keeps what was published, as the samples
+            // do, so changes too small to count add up against it and are published once they do.
+            if (definitionChanged)
+            {
+                _movement = movement;
+                _events = events;
+                _authoredEvents = authoredEvents;
+            }
             _failed = false;
             return true;
         }

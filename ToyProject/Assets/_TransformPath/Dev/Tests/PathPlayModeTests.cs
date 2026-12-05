@@ -176,5 +176,63 @@ namespace Common.TransformPath.Tests
             yield return null;
             AssertQueueSpreadFromTheStart(manager, "after RESET");
         }
+
+        private static PathData ScenePath(string name, Vector3 from, Vector3 to)
+        {
+            var host = new GameObject(name);
+            var start = new GameObject(name + " Start").transform;
+            var end = new GameObject(name + " End").transform;
+            start.SetParent(host.transform);
+            end.SetParent(host.transform);
+            start.position = from;
+            end.position = to;
+            PathData path = host.AddComponent<PathData>();
+            var serialized = new SerializedObject(path);
+            SerializedProperty points = serialized.FindProperty("_pathPoints");
+            points.arraySize = 2;
+            points.GetArrayElementAtIndex(0).objectReferenceValue = start;
+            points.GetArrayElementAtIndex(1).objectReferenceValue = end;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            return path;
+        }
+
+        // Long enough for the change monitor to see what happened and poll the linkers a few times.
+        private static IEnumerator EditorPolls()
+        {
+            double until = EditorApplication.timeSinceStartup + 0.3d;
+            while (EditorApplication.timeSinceStartup < until)
+                yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator JointLink_StillFollowsADrag_AfterPlayModeEnded()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            PathData first = ScenePath("First", Vector3.zero, new Vector3(10f, 0f, 0f));
+            PathData second = ScenePath("Second", new Vector3(10f, 0f, 0f), new Vector3(20f, 0f, 0f));
+            MultiPathData sequence = new GameObject("Sequence").AddComponent<MultiPathData>();
+            var serialized = new SerializedObject(sequence);
+            SerializedProperty segments = serialized.FindProperty("_segments");
+            segments.arraySize = 2;
+            segments.GetArrayElementAtIndex(0).FindPropertyRelative("_path").objectReferenceValue = first;
+            segments.GetArrayElementAtIndex(1).FindPropertyRelative("_path").objectReferenceValue = second;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            yield return EditorPolls();
+
+            yield return EnterPlayMode();
+            EditorApplication.isPlaying = false;
+            while (EditorApplication.isPlaying)
+                yield return null;
+            yield return EditorPolls();
+
+            // Whatever leaving Play Mode did to the objects, the ones in the scene now are the ones to link.
+            Transform firstEnd = GameObject.Find("First End").transform;
+            Transform secondStart = GameObject.Find("Second Start").transform;
+            firstEnd.position = new Vector3(10f, 0f, 3f);
+            yield return EditorPolls();
+
+            Assert.AreEqual(new Vector3(10f, 0f, 3f), secondStart.position,
+                "The linker lost the sequence when Play Mode ended.");
+        }
     }
 }

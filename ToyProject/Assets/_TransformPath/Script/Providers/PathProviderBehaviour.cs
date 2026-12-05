@@ -26,6 +26,11 @@ namespace Common.TransformPath
         [NonSerialized] private bool _destroyed;
         [NonSerialized] private PathRoute _route;
         [NonSerialized] private PathConfigurationErrorReporter _errors;
+        [NonSerialized] private bool _inBuild;
+        [NonSerialized] private bool _buildAgain;
+
+        // A build asked for again from inside itself, then from inside that one, and so on, stops here.
+        private const int MAX_BUILDS_PER_REBUILD = 3;
 
         /// <summary>
         /// Built and still alive. Unity skips OnDestroy for an object that was never
@@ -47,8 +52,40 @@ namespace Common.TransformPath
         {
             if (_destroyed)
                 return;
+            // A build can publish other paths, as a sequence builds its own, and a listener
+            // of one of those can ask for this build again. Run inside the build in progress
+            // it would leave that build with half of another's work, so it runs after it.
+            if (_inBuild)
+            {
+                _buildAgain = true;
+                return;
+            }
+            for (int build = 1; ; build++)
+            {
+                _buildAgain = false;
+                BuildOnce();
+                if (!_buildAgain || build == MAX_BUILDS_PER_REBUILD)
+                    return;
+            }
+        }
+
+        private void BuildOnce()
+        {
             _buildRequested = true;
-            if (TryBuild(out bool geometryChanged, out bool definitionChanged, out string error))
+            bool built;
+            bool geometryChanged;
+            bool definitionChanged;
+            string error;
+            _inBuild = true;
+            try
+            {
+                built = TryBuild(out geometryChanged, out definitionChanged, out error);
+            }
+            finally
+            {
+                _inBuild = false;
+            }
+            if (built)
             {
                 _errors.Reset();
                 bool recovered = !_wasReady;
@@ -63,7 +100,9 @@ namespace Common.TransformPath
             }
 
             MarkFailed();
-            _errors.Report(this, $"{GetType().Name} '{name}' could not build: {error}");
+            // Reported once until the next good build; a path that fails every frame makes no message after that.
+            if (!_errors.WasReported)
+                _errors.Report(this, $"{GetType().Name} '{name}' could not build: {error}");
             NotifyUnavailable();
         }
 

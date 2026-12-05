@@ -1,6 +1,8 @@
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace Common.TransformPath.Tests
 {
@@ -87,7 +89,8 @@ namespace Common.TransformPath.Tests
             Frames(30);
             float progress = member.Follower.Progress;
 
-            Assert.Catch<System.ArgumentException>(() => member.StartQueuedPlayback(
+            // A default movement has no value in range.
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => member.StartQueuedPlayback(
                 other, PathPlaybackRequest.Aggregate(path, default(PathMovementSettings))));
 
             Assert.IsNull(other.RouteProvider);
@@ -547,5 +550,155 @@ namespace Common.TransformPath.Tests
             Assert.AreEqual(sought, member.Follower.Progress, 1e-6f);
         }
 
+
+        [Test]
+        public void MaxProgress_StopsTheMemberThere_WithoutCompletingOrLeaving()
+        {
+            PathData path = Line(10f, 10f);
+            QueuedPathManager manager = CreateManager(path);
+            PathQueueMember member = CreateMember();
+            int completed = 0;
+            member.Follower.Completed += () => completed++;
+
+            member.StartQueuedPlayback(manager, PathPlaybackRequest.Single(path), 0.4f);
+            Frames(180);
+
+            Assert.AreEqual(0.4f, member.Follower.Progress, 1e-4f);
+            Assert.AreEqual(EPathFollowerState.Moving, member.Follower.State);
+            Assert.AreEqual(0, completed);
+            Assert.IsTrue(member.IsInQueue);
+            Assert.Throws<System.ArgumentOutOfRangeException>(() =>
+                member.StartQueuedPlayback(manager, PathPlaybackRequest.Single(path), float.NaN));
+            Assert.AreEqual(0.4f, member.Follower.Progress, 1e-4f, "A request that throws changes nothing.");
+        }
+
+        // A leader held at half way and a member 2.25 behind it: inside the slowdown range, short of the gap.
+        private PathQueueMember BehindAHeldLeader(out QueuedPathManager manager)
+        {
+            PathData path = Line(30f, 4f);
+            manager = CreateManager(path);
+            PathQueueMember leader = CreateMember();
+            leader.StartQueuedPlayback(manager, PathPlaybackRequest.Single(path).StartingAt(0.5f));
+            leader.Hold();
+            PathQueueMember member = CreateMember();
+            member.StartQueuedPlayback(manager, PathPlaybackRequest.Single(path).StartingAt(0.425f));
+            return member;
+        }
+
+        [Test]
+        public void GradualSlowdown_OnTheMember_DecidesWhetherItSlowsBeforeTheGap()
+        {
+            PathQueueMember slowing = BehindAHeldLeader(out QueuedPathManager manager);
+            Frames(1);
+            Assert.IsTrue(manager.TryGetMemberStatus(slowing, out PathQueueStatus status));
+            // Half way through the slowdown range: half way between the minimum multiplier and 1.
+            Assert.AreEqual(0.55f, status.SpeedMultiplier, 1e-3f);
+
+            PathQueueMember steady = BehindAHeldLeader(out manager);
+            steady.EnableGradualSlowdown = false;
+            Frames(1);
+            Assert.IsTrue(manager.TryGetMemberStatus(steady, out status));
+            Assert.AreEqual(1f, status.SpeedMultiplier);
+        }
+
+        [Test]
+        public void OvertakeProtection_OnTheMember_DecidesWhetherItsProgressIsCapped()
+        {
+            PathQueueMember capped = BehindAHeldLeader(out QueuedPathManager manager);
+            Frames(1);
+            Assert.IsTrue(manager.TryGetMemberStatus(capped, out PathQueueStatus status));
+            // The leader's progress less the spacing of 1.5 on a path of 30.
+            Assert.AreEqual(0.45f, status.MaxProgress, 1e-5f);
+
+            PathQueueMember free = BehindAHeldLeader(out manager);
+            free.EnableOvertakeProtection = false;
+            Frames(1);
+            Assert.IsTrue(manager.TryGetMemberStatus(free, out status));
+            Assert.AreEqual(1f, status.MaxProgress);
+        }
+
+        [Test]
+        public void CurrentSpeedMultiplier_IsWhatSpeedChangedLastReported()
+        {
+            PathQueueMember member = BehindAHeldLeader(out _);
+            float reported = -1f;
+            member.SpeedChanged += (_, multiplier) => reported = multiplier;
+
+            Frames(60);
+
+            Assert.GreaterOrEqual(reported, 0f, "SpeedChanged never came.");
+            Assert.AreEqual(reported, member.CurrentSpeedMultiplier);
+            Assert.Less(member.CurrentSpeedMultiplier, 1f);
+        }
+
+        [Test]
+        public void SpacingSettings_RefuseValuesOutsideTheirRange()
+        {
+            PathData path = Line(30f, 4f);
+            QueuedPathManager manager = CreateManager(path);
+            PathQueueMember member = CreateMember();
+
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => manager.DefaultSpacing = -0.1f);
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => manager.DefaultSpacing = float.NaN);
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => manager.SlowdownRange = -1f);
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => manager.SlowdownRange = float.PositiveInfinity);
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => manager.MinSpeedMultiplier = 1.5f);
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => manager.MinSpeedMultiplier = -0.5f);
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => member.ActorSpacing = -1f);
+            Assert.AreEqual(PathConstants.DEFAULT_QUEUE_SPACING, manager.DefaultSpacing);
+
+            manager.DefaultSpacing = 0f;
+            manager.SlowdownRange = 0f;
+            manager.MinSpeedMultiplier = 1f;
+            member.ActorSpacing = 2.5f;
+            Assert.AreEqual(0f, manager.DefaultSpacing);
+            Assert.AreEqual(0f, manager.SlowdownRange);
+            Assert.AreEqual(1f, manager.MinSpeedMultiplier);
+            Assert.AreEqual(2.5f, member.ActorSpacing);
+        }
+
+        [Test]
+        public void ManagerWithInvalidSerializedSettings_ReportsThemOnce_AndTakesNoMember()
+        {
+            PathData path = Line(30f, 4f);
+            var host = new GameObject("Broken Queue");
+            _objects.Add(host);
+            QueuedPathManager manager = host.AddComponent<QueuedPathManager>();
+            var serialized = new UnityEditor.SerializedObject(manager);
+            serialized.FindProperty("_defaultSpacing").floatValue = -1f;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            PathQueueMember member = CreateMember();
+
+            LogAssert.Expect(LogType.Error, new Regex("QueuedPathManager 'Broken Queue': Default spacing must be finite and non-negative"));
+            manager.Initialize();
+            manager.Initialize();
+
+            Assert.IsFalse(manager.IsInitialized);
+            Assert.Throws<System.InvalidOperationException>(() =>
+                member.StartQueuedPlayback(manager, PathPlaybackRequest.Single(path)));
+            Assert.AreEqual(0UL, member.Follower.PlaybackId);
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
+        public void GetMember_OutsideTheLine_Throws_AndRouteRevisionFollowsTheRoute()
+        {
+            PathData path = Line(30f, 4f);
+            QueuedPathManager manager = CreateManager(path);
+            PathQueueMember member = CreateMember();
+            member.StartQueuedPlayback(manager, PathPlaybackRequest.Single(path));
+            Frames(1);
+
+            Assert.AreSame(member, manager.GetMember(0));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => manager.GetMember(1));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => manager.GetMember(-1));
+            Assert.AreEqual(path.Revision, manager.RouteRevision);
+
+            path.transform.GetChild(1).position = new Vector3(40f, 0f, 0f);
+            path.Rebuild();
+            Frames(1);
+            Assert.AreEqual(path.Revision, manager.RouteRevision);
+            Assert.IsTrue(member.IsInQueue, "A geometry change keeps the member.");
+        }
     }
 }

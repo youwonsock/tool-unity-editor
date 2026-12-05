@@ -12,9 +12,6 @@ namespace Common.TransformPath.Editor
     [InitializeOnLoad]
     internal static class MultiPathAutoLinker
     {
-        private const float POSITION_SYNC_EPSILON_SQR =
-            PathLinkEditorUtility.POSITION_SYNC_EPSILON_SQR;
-
         private sealed class TrackedMultiPath : IPathTrackedTarget
         {
             private readonly List<PathData> _pathDatas = new List<PathData>();
@@ -118,14 +115,24 @@ namespace Common.TransformPath.Editor
             // After a drag, the joint's other point follows the one that moved since the last poll.
             private bool FollowMovement(int index, PathData previous, PathData current, Transform previousEnd, Transform currentStart)
             {
+                // The snapshot is of the points as the last refresh found them. A point list
+                // replaced since holds other Transforms: comparing them with it would read the
+                // replacement as a drag, so the joint waits for the refresh.
+                List<Transform> previousPoints = _pathPoints[index - 1];
+                List<Transform> currentPoints = _pathPoints[index];
+                if (previousPoints.Count == 0 || currentPoints.Count == 0
+                    || previousPoints[previousPoints.Count - 1] != previousEnd || currentPoints[0] != currentStart)
+                {
+                    TARGETS.MarkDirty();
+                    return false;
+                }
                 return PathLinkEditorUtility.TrySyncJointByMovement(
                     previous,
                     current,
                     previousEnd,
                     currentStart,
                     _snapshot.GetPosition(index - 1, _pathPoints[index - 1].Count - 1),
-                    _snapshot.GetPosition(index, 0),
-                    POSITION_SYNC_EPSILON_SQR);
+                    _snapshot.GetPosition(index, 0));
             }
         }
 
@@ -183,6 +190,9 @@ namespace Common.TransformPath.Editor
             TARGETS.MarkDirty();
             TARGETS.Update();
         }
+
+        /// <summary>One poll as the Editor update makes it, with the targets as they were last found. For the tests.</summary>
+        internal static void PollNow() => TARGETS.Update();
 
         // Every sequence takes the restored state as it is, whether or not its own
         // segment list changed: one undo can restore a list in one and a point in another.
