@@ -105,10 +105,15 @@ namespace Common.TransformPath.Editor
                     continue;
                 int id = target.GetInstanceID();
                 _liveIds.Add(id);
-                if (!_byId.TryGetValue(id, out TTracked tracked))
+                if (!_byId.TryGetValue(id, out TTracked tracked) || !tracked.IsAlive)
                 {
+                    // An entry whose own reference died while its id is found again, as after
+                    // the object was destroyed and restored, is replaced. Kept, the next poll
+                    // would drop it and the target would go unfollowed until the next change.
+                    if (tracked != null)
+                        _tracked.Remove(tracked);
                     tracked = _create(target);
-                    _byId.Add(id, tracked);
+                    _byId[id] = tracked;
                     _tracked.Add(tracked);
                 }
                 tracked.RefreshReferences();
