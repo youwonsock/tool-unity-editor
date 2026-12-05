@@ -294,9 +294,14 @@ namespace Common.TransformPath
                 || !(movementKept || movement.IsSameAs(_movement))
                 || !PathRuntimeEvent.AreSame(_events, events);
             _polyline = polyline;
-            _movement = movement;
-            _events = events;
-            _authoredEvents = authoredEvents;
+            // A definition that counts as the same keeps what was published, as the samples
+            // do, so changes too small to count add up against it and are published once they do.
+            if (definitionChanged)
+            {
+                _movement = movement;
+                _events = events;
+                _authoredEvents = authoredEvents;
+            }
             _failed = false;
             return true;
         }

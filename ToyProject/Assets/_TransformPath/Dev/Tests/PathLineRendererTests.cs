@@ -221,5 +221,27 @@ namespace Common.TransformPath.Tests
             drawer.SetVisible(true);
             LogAssert.NoUnexpectedReceived();
         }
+
+        [Test]
+        public void Shape_LastPointIsItsLength_WhateverTheStepsDivideTo()
+        {
+            // In 32-bit float arithmetic 0.81 * 10 / 10 comes back one step past 0.81, and a
+            // shape that takes only 0..length throws there. The Editor's Mono computes the
+            // expression wider and does not show it, so here this only pins the last point;
+            // a player built with IL2CPP is where the division used to overshoot.
+            const float length = 0.81f;
+            const int steps = 10;
+            var host = new GameObject("Strict Line");
+            _objects.Add(host);
+            TestStrictLineShape shape = host.AddComponent<TestStrictLineShape>();
+            shape.Length = length;
+            shape.Rebuild();
+
+            LineRenderer line = Draw(shape, shapeSteps: steps);
+
+            Assert.IsTrue(line.enabled);
+            Assert.AreEqual(steps + 1, line.positionCount);
+            Assert.AreEqual(length, line.GetPosition(steps).x);
+        }
     }
 }

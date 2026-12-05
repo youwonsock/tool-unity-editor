@@ -10,6 +10,9 @@ namespace Common.TransformPath
     {
         private bool _reported;
 
+        /// <summary>Whether an error was logged since the last Reset, so a caller can skip making the message.</summary>
+        public bool WasReported => _reported;
+
         public void Report(Object context, string message)
         {
             if (_reported)

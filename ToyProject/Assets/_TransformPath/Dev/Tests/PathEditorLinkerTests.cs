@@ -389,5 +389,27 @@ namespace Common.TransformPath.Tests
             Assert.AreEqual(new Vector3(4f, 5f, 6f), one.position);
             Assert.AreEqual(new Vector3(4f, 5f, 6f), three.position);
         }
+
+        [Test]
+        public void PointListReplacedBeforeTheLinkerSeesIt_IsNotReadAsADrag()
+        {
+            PathData first = PathBetween(Vector3.zero, new Vector3(10f, 0f, 0f));
+            PathData second = PathBetween(new Vector3(10f, 0f, 0f), new Vector3(20f, 0f, 0f));
+            SequenceOf(first, second);
+            MultiPathAutoLinker.SyncNow();
+            Transform newStart = Point(new Vector3(50f, 0f, 0f));
+
+            // A poll that comes before the change monitor has told the linker to look again.
+            second.SetPathPoints(new[] { newStart, End(second) });
+            MultiPathAutoLinker.PollNow();
+
+            // Compared with the old start's snapshot, the new start would look dragged 40 units
+            // and pull the end of the first path after it.
+            Assert.AreEqual(new Vector3(10f, 0f, 0f), End(first).position);
+            MultiPathAutoLinker.SyncNow();
+            // Seen as the edit it is, the new start goes to the end before it.
+            Assert.AreEqual(new Vector3(10f, 0f, 0f), End(first).position);
+            Assert.AreEqual(new Vector3(10f, 0f, 0f), newStart.position);
+        }
     }
 }

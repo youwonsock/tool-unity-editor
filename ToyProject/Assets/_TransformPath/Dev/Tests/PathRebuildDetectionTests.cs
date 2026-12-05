@@ -329,5 +329,23 @@ namespace Common.TransformPath.Tests
 
             Assert.AreEqual(definition + 1, shape.DefinitionRevision);
         }
+
+        [Test]
+        public void MovementChangesTooSmallToCount_AddUpAgainstThePublishedValue()
+        {
+            PathData path = Line(10f, 2f);
+            int definition = path.DefinitionRevision;
+
+            // Each step alone counts as the same value; together they do not.
+            for (int step = 1; step <= 6; step++)
+            {
+                float value = 2f + step * 1e-6f;
+                SetSerialized(path, serialized => serialized.FindProperty("_moveValue").floatValue = value);
+                path.Rebuild();
+            }
+
+            Assert.Greater(path.DefinitionRevision, definition);
+            Assert.AreNotEqual(2f, path.MovementSettings.Value);
+        }
     }
 }

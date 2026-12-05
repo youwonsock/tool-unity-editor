@@ -36,9 +36,9 @@ namespace Common.TransformPath.Editor
                     continue;
                 }
 
-                // A closed outline lists its first point again; it moves once.
+                // A closed outline lists its first point again; it moves once. A missing point has nothing to move.
                 var unique = new HashSet<Transform>();
-                pathPoints.RemoveAll(point => point != null && !unique.Add(point));
+                pathPoints.RemoveAll(point => point == null || !unique.Add(point));
                 PathEditorUndoUtility.RecordObjects(
                     pathPoints.ToArray(),
                     "Snap Path Points to Ground");

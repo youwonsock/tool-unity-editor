@@ -380,5 +380,44 @@ namespace Common.TransformPath.Tests
             CollectionAssert.AreEqual(new[] { "b@0.200", "a@0.600", "c@0.600", "d@0.995" }, order);
             Assert.IsFalse(path.SortPathEventsByNormalizedTime());
         }
+
+        [Test]
+        public void SequenceAskedToRebuildByAListenerOfAPathItBuilds_PublishesEachSegmentOnce()
+        {
+            PathData first = Line(10f, 2f);
+            PathData second = UnbuiltPath(new Vector3(10f, 0f, 0f), new Vector3(10f, 0f, 5f));
+            MultiPathData sequence = _scene.CreateSequence();
+            // The sequence builds this path itself; the listener then asks for the sequence's build inside it.
+            second.PathChanged += sequence.Rebuild;
+
+            sequence.SetSegments(new[] { new PathSegmentAuthoring(first), new PathSegmentAuthoring(second) });
+
+            Assert.IsTrue(sequence.IsReady);
+            Assert.AreEqual(2, sequence.SegmentCount);
+            Assert.AreEqual(15f, sequence.PathLength, 1e-4f);
+            Assert.AreEqual(15f, sequence.GetRoute().TotalLength, 1e-4f);
+        }
+
+        [Test]
+        public void SequenceWhoseSegmentsAreReplacedByAListenerOfAPathItBuilds_BuildsTheNewSegments()
+        {
+            PathData first = Line(10f, 2f);
+            PathData second = UnbuiltPath(new Vector3(10f, 0f, 0f), new Vector3(10f, 0f, 5f));
+            MultiPathData sequence = _scene.CreateSequence();
+            bool replaced = false;
+            second.PathChanged += () =>
+            {
+                if (replaced)
+                    return;
+                replaced = true;
+                sequence.SetSegments(new[] { new PathSegmentAuthoring(second) });
+            };
+
+            sequence.SetSegments(new[] { new PathSegmentAuthoring(first), new PathSegmentAuthoring(second) });
+
+            Assert.IsTrue(sequence.IsReady);
+            Assert.AreEqual(1, sequence.SegmentCount);
+            Assert.AreEqual(5f, sequence.PathLength, 1e-4f);
+        }
     }
 }

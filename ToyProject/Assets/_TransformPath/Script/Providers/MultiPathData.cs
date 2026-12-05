@@ -148,12 +148,27 @@ namespace Common.TransformPath
                 for (int pass = 1; ; pass++)
                 {
                     _changedWhileBuilding = false;
-                    bool built = TryBuildSegments(out bool geometry, out bool definition, out error);
-                    geometryChanged |= geometry;
-                    definitionChanged |= definition;
+                    if (!TryReadSegments(out float total, out error))
+                        return false;
                     // The notices of this build's own paths were ignored; read them again until none came.
-                    if (!built || !_changedWhileBuilding || pass == MAX_BUILD_PASSES)
-                        return built;
+                    if (_changedWhileBuilding && pass < MAX_BUILD_PASSES)
+                        continue;
+
+                    // Only the last reading is compared and kept: what an earlier one saw
+                    // was never published, and must not pass for it at the next build.
+                    geometryChanged = !HasSameRevisions() || !Mathf.Approximately(_pathLength, total);
+                    definitionChanged = _built == null || !HasSameStructure();
+                    // A build that changed nothing keeps what it published, arrays included. The
+                    // paths it watches for a silent destruction are the same ones then.
+                    if (geometryChanged || definitionChanged)
+                    {
+                        _built = _segmentScratch.ToArray();
+                        _childRevisions = _revisionScratch.ToArray();
+                        _pathLength = total;
+                        _unwatched = FindUnwatched(_built);
+                    }
+                    _failed = false;
+                    return true;
                 }
             }
             finally
@@ -162,10 +177,10 @@ namespace Common.TransformPath
             }
         }
 
-        private bool TryBuildSegments(out bool geometryChanged, out bool definitionChanged, out string error)
+        // Reads every segment into the scratch lists. Nothing published changes here.
+        private bool TryReadSegments(out float total, out string error)
         {
-            geometryChanged = false;
-            definitionChanged = false;
+            total = 0f;
             // Listen to every authored path, built or not, so a path that becomes
             // ready later rebuilds this sequence.
             Subscribe();
@@ -178,7 +193,6 @@ namespace Common.TransformPath
 
             _segmentScratch.Clear();
             _revisionScratch.Clear();
-            float total = 0f;
             for (int i = 0; i < count; i++)
             {
                 PathSegmentAuthoring segment = _segments[i];
@@ -220,19 +234,6 @@ namespace Common.TransformPath
                     return false;
                 }
             }
-
-            geometryChanged = !HasSameRevisions() || !Mathf.Approximately(_pathLength, total);
-            definitionChanged = _built == null || !HasSameStructure();
-            // A build that changed nothing keeps what it published, arrays included. The
-            // paths it watches for a silent destruction are the same ones then.
-            if (geometryChanged || definitionChanged)
-            {
-                _built = _segmentScratch.ToArray();
-                _childRevisions = _revisionScratch.ToArray();
-                _pathLength = total;
-                _unwatched = FindUnwatched(_built);
-            }
-            _failed = false;
             error = null;
             return true;
         }
