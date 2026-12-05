@@ -119,6 +119,15 @@ namespace Common.TransformPath
                 EndPlayback();
             _route = route;
             _cursor.Begin(route, request.Loop);
+            // A start along the route is a Seek made as part of the start: the same
+            // position rules, and only the one epoch below.
+            if (request.StartProgress > 0f)
+            {
+                int segment = route.FindSegment(request.StartProgress);
+                float local = route.GetLocalProgress(segment, request.StartProgress);
+                if (!IsAt(segment, local))
+                    JumpTo(segment, local);
+            }
             LastEnd = EPathPlaybackEnd.None;
             IsMoving = true;
             PlaybackId = ++_nextPlaybackId;
@@ -335,7 +344,7 @@ namespace Common.TransformPath
 
         private bool SeekTo(int segment, float local)
         {
-            if (_cursor.Segment == segment && Mathf.Abs(_cursor.Normalized - local) <= EPSILON)
+            if (IsAt(segment, local))
                 return false;
 
             _cursor.PendingTime = 0f;
@@ -343,6 +352,17 @@ namespace Common.TransformPath
             // A Seek can come from a listener after this frame's Queue phase, so
             // the queue's last limit no longer fits; it waits for the next one.
             WaitForQueueAfterJump();
+            JumpTo(segment, local);
+            return true;
+        }
+
+        // The same position for a Seek or a start: nothing moves, and no event is skipped.
+        private bool IsAt(int segment, float local) =>
+            _cursor.Segment == segment && Mathf.Abs(_cursor.Normalized - local) <= EPSILON;
+
+        // Puts the cursor on a position it did not move to. The events at and before it count as passed.
+        private void JumpTo(int segment, float local)
+        {
             // Another segment starts as if the playback had moved into it, so one
             // that preserves the previous speed takes the speed the playback has now.
             if (segment != _cursor.Segment)
@@ -350,7 +370,6 @@ namespace Common.TransformPath
             _cursor.MoveTo(_route, segment, local);
             _cursor.SkipEventsToPosition(_route.GetEvents(segment));
             _positionDirty = true;
-            return true;
         }
 
         private EPathStep AdvanceOnce(ref float remaining, out bool transitioned)
