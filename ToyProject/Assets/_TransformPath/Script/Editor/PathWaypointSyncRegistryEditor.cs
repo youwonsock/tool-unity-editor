@@ -6,23 +6,11 @@ namespace Common.TransformPath.Editor
     [CustomEditor(typeof(PathWaypointSyncRegistry))]
     internal sealed class PathWaypointSyncRegistryEditor : UnityEditor.Editor
     {
-        #region Constants
-
         private const float POSITION_SYNC_EPSILON_SQR =
             PathLinkEditorUtility.POSITION_SYNC_EPSILON_SQR;
 
-        #endregion
-
-
-        #region Member Variables
-
         private SerializedProperty _syncInEditorProperty;
         private SerializedProperty _groupsProperty;
-
-        #endregion
-
-
-        #region Unity Events
 
         private void OnEnable()
         {
@@ -49,11 +37,6 @@ namespace Common.TransformPath.Editor
 
             serializedObject.ApplyModifiedProperties();
         }
-
-        #endregion
-
-
-        #region Private Methods
 
         private void DrawActionButtons()
         {
@@ -112,7 +95,5 @@ namespace Common.TransformPath.Editor
                     group.FindPropertyRelative("_enabled").boolValue = true;
             }
         }
-
-        #endregion
     }
 }

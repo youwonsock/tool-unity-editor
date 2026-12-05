@@ -8,15 +8,8 @@ namespace Common.TransformPath.Editor
     [InitializeOnLoad]
     internal static class PathWaypointSyncLinker
     {
-        #region Constants
-
         private const float POSITION_SYNC_EPSILON_SQR =
             PathLinkEditorUtility.POSITION_SYNC_EPSILON_SQR;
-
-        #endregion
-
-
-        #region Inner Classes / Structs
 
         private sealed class TrackedRegistry : IPathTrackedTarget
         {
@@ -178,19 +171,11 @@ namespace Common.TransformPath.Editor
             }
         }
 
-        #endregion
-
-
-        #region Member Variables
-
         private static readonly PathTrackedTargets<PathWaypointSyncRegistry, TrackedRegistry> TARGETS =
             new PathTrackedTargets<PathWaypointSyncRegistry, TrackedRegistry>(
                 target => new TrackedRegistry(target),
                 changed => changed is MultiPathData || changed is PathData || changed is PathWaypointSyncRegistry,
                 HandleUndoRedo);
-
-        #endregion
-
 
         // The static field subscribes to the change monitor when the Editor loads.
         static PathWaypointSyncLinker()

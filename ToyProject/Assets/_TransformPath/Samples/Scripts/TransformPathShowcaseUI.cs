@@ -12,8 +12,6 @@ namespace Common.TransformPath.Samples
     [DefaultExecutionOrder(110)]
     public sealed class TransformPathShowcaseUI : MonoBehaviour
     {
-        #region Constants
-
         private const float BOARD_WIDTH = 420f;
         private const float BOARD_HEIGHT = 376f;
         private const float CONTENT_WIDTH = 388f;
@@ -25,11 +23,6 @@ namespace Common.TransformPath.Samples
         private static readonly Color SHAPE_COLOR = new Color(0.3f, 0.95f, 0.55f, 1f);
         private static readonly Color COMMON_BUTTON_COLOR = new Color(0.16f, 0.28f, 0.43f, 1f);
         private static readonly Color DARK_BUTTON_COLOR = new Color(0.11f, 0.18f, 0.28f, 1f);
-
-        #endregion
-
-
-        #region Member Variables
 
         private TransformPathOverviewController _controller;
         private TransformPathOverviewBoard _board;
@@ -46,11 +39,6 @@ namespace Common.TransformPath.Samples
         private int _lastLane = -1;
         private readonly List<Image> _laneButtonImages = new List<Image>();
 
-        #endregion
-
-
-        #region Unity Events
-
         private void Start()
         {
             Build();
@@ -63,11 +51,6 @@ namespace Common.TransformPath.Samples
 
             RefreshPresentation();
         }
-
-        #endregion
-
-
-        #region Private Methods
 
         private void Build()
         {
@@ -388,7 +371,5 @@ namespace Common.TransformPath.Samples
             rect.localRotation = Quaternion.identity;
             rect.localScale = Vector3.one;
         }
-
-        #endregion
     }
 }

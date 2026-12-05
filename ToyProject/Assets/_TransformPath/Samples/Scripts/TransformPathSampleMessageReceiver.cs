@@ -9,8 +9,6 @@ namespace Common.TransformPath.Samples
     /// </summary>
     public sealed class TransformPathSampleMessageReceiver : MonoBehaviour, IPathEventReceiver
     {
-        #region Public Methods
-
         public void OnPathEvent(string eventName, PathFollower follower)
         {
             if (string.IsNullOrEmpty(eventName))
@@ -22,7 +20,5 @@ namespace Common.TransformPath.Samples
                 $"[TransformPath] Event received: event='{eventName}', actor='{follower.name}'",
                 this);
         }
-
-        #endregion
     }
 }

@@ -90,8 +90,6 @@ namespace Common.TransformPath
             return CanSample && _cursor.TryEvaluateDirection(_route, out direction);
         }
 
-        #region Lifecycle
-
         public void Initialize()
         {
             if (State != EPathFollowerState.Uninitialized)
@@ -161,10 +159,6 @@ namespace Common.TransformPath
 
         /// <summary>Resumes a paused playback, whoever paused it.</summary>
         public bool Resume() => ResumeMovement();
-
-        #endregion
-
-        #region Commands
 
         public bool Seek(float progress)
         {
@@ -244,10 +238,6 @@ namespace Common.TransformPath
             _effects.Run(definition);
         }
 
-        #endregion
-
-        #region Tick
-
         /// <summary>Advances value blends and delayed events. Runs every frame, before any queue or movement.</summary>
         public void TickEffects(float deltaTime, int frame) => _effects.Tick(deltaTime, frame);
 
@@ -325,10 +315,6 @@ namespace Common.TransformPath
             refreshed = true;
             return true;
         }
-
-        #endregion
-
-        #region Movement
 
         // A paused playback has not seen what changed since it stopped moving.
         // Nothing changes when the route can no longer play. Returns whether
@@ -488,10 +474,6 @@ namespace Common.TransformPath
             _effects.Clear();
         }
 
-        #endregion
-
-        #region Events
-
         // Runs the due events in authoring order. Each is taken before it runs, so
         // a Pause event counts as passed; the events after it wait for the resume.
         private void DispatchEvents(PathRuntimeEvent[] events, float progress)
@@ -499,10 +481,6 @@ namespace Common.TransformPath
             while (State == EPathFollowerState.Moving && _cursor.TryTakeEventAt(events, progress, out PathEventDefinition definition))
                 _effects.Run(definition);
         }
-
-        #endregion
-
-        #region Effect target
 
         bool IPathEffectTarget.HasRoute => _route != null;
 
@@ -527,8 +505,6 @@ namespace Common.TransformPath
             _listeners.Receiver.Publish(eventName, _listeners.Owner);
             _listeners.EventReached.Publish(eventName);
         }
-
-        #endregion
 
         private void SetState(EPathFollowerState state)
         {

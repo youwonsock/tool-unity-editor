@@ -9,16 +9,9 @@ namespace Common.TransformPath.Samples
     [DefaultExecutionOrder(100)]
     public sealed class TransformPathOverviewBoard : MonoBehaviour
     {
-        #region Member Variables
-
         [SerializeField] private Text _text;
 
         private bool _isInitialized;
-
-        #endregion
-
-
-        #region Unity Events
 
         public void Init()
         {
@@ -50,11 +43,6 @@ namespace Common.TransformPath.Samples
             Release();
         }
 
-        #endregion
-
-
-        #region Public Methods
-
         public void Render(string value)
         {
             if (!_isInitialized)
@@ -63,7 +51,5 @@ namespace Common.TransformPath.Samples
                 return;
             _text.text = value;
         }
-
-        #endregion
     }
 }

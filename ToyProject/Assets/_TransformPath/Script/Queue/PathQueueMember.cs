@@ -170,8 +170,6 @@ namespace Common.TransformPath
             ForgetReportedWait();
         }
 
-        #region Commands
-
         /// <summary>
         /// Plays in <see cref="Manager"/>: the assigned manager, or else the one on a parent.
         /// Throws <see cref="InvalidOperationException"/> when there is neither.
@@ -271,10 +269,6 @@ namespace Common.TransformPath
             ApplyLimit();
         }
 
-        #endregion
-
-        #region Manager
-
         /// <summary>The manager's result for this frame. Runs before the follower moves.</summary>
         internal void ApplyQueueStatus(PathQueueStatus status, float deltaTime)
         {
@@ -323,10 +317,6 @@ namespace Common.TransformPath
                 follower.Stop();
             _invalidated.Publish(this, reason);
         }
-
-        #endregion
-
-        #region Private Methods
 
         private PathFollower RequireFollower()
         {
@@ -406,7 +396,5 @@ namespace Common.TransformPath
                 _speedChanged.Publish(this, _wait.SpeedMultiplier);
             }
         }
-
-        #endregion
     }
 }

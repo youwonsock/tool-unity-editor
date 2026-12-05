@@ -10,25 +10,13 @@ namespace Common.TransformPath.Editor
     /// <summary>Shared edit-mode joint sync helpers for MultiPath path linking.</summary>
     internal static class PathLinkEditorUtility
     {
-        #region Constants
-
         public const float POSITION_SYNC_EPSILON_SQR = 0.000001f;
         private const string SYNC_PATH_POINT_UNDO = "Sync Path Point";
         private const string SYNC_PATH_POINTS_UNDO = "Sync Path Points";
 
-        #endregion
-
-
-        #region Member Variables
-
         private static readonly HashSet<string> DUPLICATE_WARNINGS = new HashSet<string>();
         private static readonly Transform[] JointPoints = new Transform[2];
         private static readonly Vector3[] JointSnapshots = new Vector3[2];
-
-        #endregion
-
-
-        #region Public Methods
 
         public static bool TryGetJointTransforms(
             PathData previous,
@@ -148,7 +136,5 @@ namespace Common.TransformPath.Editor
         {
             DUPLICATE_WARNINGS.Clear();
         }
-
-        #endregion
     }
 }
