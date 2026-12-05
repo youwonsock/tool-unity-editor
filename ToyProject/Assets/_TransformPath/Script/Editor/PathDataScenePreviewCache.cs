@@ -99,7 +99,7 @@ namespace Common.TransformPath.Editor
                 && PathGeometryUtility.AreSamePoints(_controlPoints, _lastControlPoints))
                 return true;
 
-            if (!PathGeometryUtility.TryBuild(_controlPoints, curveType, segmentCount, _buildBuffer,
+            if (!PathGeometryUtility.TryBuild(_controlPoints, curveType, segmentCount, _buildBuffer, null,
                     out _polyline, out _))
             {
                 Invalidate();

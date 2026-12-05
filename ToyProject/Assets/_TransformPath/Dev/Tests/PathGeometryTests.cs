@@ -8,7 +8,7 @@ namespace Common.TransformPath.Tests
     {
         private static PathPolyline Build(EPathCurveType curve, int segments, params Vector3[] points)
         {
-            Assert.IsTrue(PathGeometryUtility.TryBuild(points, curve, segments, new PathGeometryBuildBuffer(),
+            Assert.IsTrue(PathGeometryUtility.TryBuild(points, curve, segments, new PathGeometryBuildBuffer(), null,
                 out PathPolyline polyline, out string error), error);
             return polyline;
         }

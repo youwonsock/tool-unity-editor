@@ -76,6 +76,18 @@ namespace Common.TransformPath
             return Mathf.Clamp01(_curve == null ? t : _curve.Evaluate(t));
         }
 
+        /// <summary>Whether this change is exactly what the constructor makes of this authoring. A disabled change matches any values.</summary>
+        internal bool MatchesAuthoring(bool enabled, float target, float blendTime, AnimationCurve curve)
+        {
+            if (Enabled != enabled)
+                return false;
+            if (!enabled)
+                return true;
+            if (Target != target || BlendTime != blendTime)
+                return false;
+            return blendTime <= 0f || PathValueUtility.AreIdenticalCurves(_curve, curve);
+        }
+
         internal static void Validate(bool enabled, float target, float blendTime, AnimationCurve curve, string name)
         {
             if (!enabled)
@@ -196,6 +208,36 @@ namespace Common.TransformPath
                 new PathValueChange(setting.UseSpeedChange, setting.SpeedTarget, setting.SpeedBlendTime, setting.SpeedBlendCurve),
                 new PathValueChange(setting.UseDurationChange, setting.DurationTarget, setting.DurationBlendTime, setting.DurationBlendCurve),
                 delayed);
+        }
+
+        /// <summary>
+        /// Whether this copy is exactly what <see cref="FromAuthoring(PathEventSettingSO)"/>
+        /// would make of the asset now, delayed events included, found without making
+        /// it. Nothing is approximate, so a copy that passed validation stands for an
+        /// asset that matches it. A cyclic asset graph never matches: this copy ends.
+        /// </summary>
+        internal bool MatchesAuthoring(PathEventSettingSO setting)
+        {
+            if (setting == null
+                || EventName != (setting.EventName ?? string.Empty)
+                || Lifecycle != setting.Lifecycle
+                || !SpeedChange.MatchesAuthoring(setting.UseSpeedChange, setting.SpeedTarget, setting.SpeedBlendTime,
+                    setting.SpeedBlendCurve)
+                || !DurationChange.MatchesAuthoring(setting.UseDurationChange, setting.DurationTarget,
+                    setting.DurationBlendTime, setting.DurationBlendCurve))
+                return false;
+            int count = setting.DelayedEvents == null ? 0 : setting.DelayedEvents.Count;
+            if (count != _delayedEvents.Length)
+                return false;
+            for (int i = 0; i < count; i++)
+            {
+                PathEventSettingSO.DelayedEventEntry entry = setting.DelayedEvents[i];
+                if (entry == null
+                    || entry.Delay != _delayedEvents[i].Delay
+                    || !_delayedEvents[i].Definition.MatchesAuthoring(entry.EventSetting))
+                    return false;
+            }
+            return true;
         }
 
         internal static bool AreSame(PathEventDefinition left, PathEventDefinition right)

@@ -124,8 +124,10 @@ namespace Common.TransformPath
             // Evaluate would break a command halfway. Fail the build instead.
             if (!TryEvaluateEnd(0f, out error) || !TryEvaluateEnd(length, out error))
                 return false;
-            PathMovementSettings movement = GetAuthoringMovement();
-            if (!movement.TryValidate(out error))
+            // The published movement stands for authoring that is exactly what made it.
+            bool movementKept = _built && _movement.MatchesAuthoring(_moveType, _moveValue, _timeCurve);
+            PathMovementSettings movement = movementKept ? _movement : GetAuthoringMovement();
+            if (!movementKept && !movement.TryValidate(out error))
                 return false;
 
             bool firstBuild = !_built;
@@ -133,7 +135,7 @@ namespace Common.TransformPath
                 || shapeChanged
                 || _geometryUnpublished
                 || !Mathf.Approximately(length, _length);
-            definitionChanged = firstBuild || !movement.IsSameAs(_movement);
+            definitionChanged = firstBuild || !(movementKept || movement.IsSameAs(_movement));
             _length = length;
             _movement = movement;
             _built = true;

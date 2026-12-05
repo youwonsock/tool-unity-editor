@@ -6,8 +6,9 @@ using UnityEngine.Profiling;
 namespace Common.TransformPath.Tests
 {
     /// <summary>
-    /// How many managed allocations a Rebuild and a frame make. Each test logs its
-    /// counts; run them with the class name as the runner's filter to read them.
+    /// How many managed allocations a Rebuild and a frame make. A Rebuild that
+    /// changes nothing and a frame of moving followers must make none. Each test
+    /// logs its counts; run them with the class name as the runner's filter to read them.
     /// Sizes are not reported: Unity's Mono does not count allocated bytes per
     /// thread, and the heap grows in blocks that say little about one call.
     /// </summary>
@@ -93,28 +94,28 @@ namespace Common.TransformPath.Tests
         public void Rebuild_WithNothingChanged()
         {
             PathData line = Line(10f, 2f);
-            Measure("PathData Linear, 200 samples: Rebuild, nothing changed", line.Rebuild);
+            Assert.AreEqual(0, Measure("PathData Linear, 200 samples: Rebuild, nothing changed", line.Rebuild), "PathData Linear, 200 samples: Rebuild, nothing changed");
 
             PathData spline = Spline();
-            Measure("PathData Catmull-Rom, 500 samples: Rebuild, nothing changed", spline.Rebuild);
+            Assert.AreEqual(0, Measure("PathData Catmull-Rom, 500 samples: Rebuild, nothing changed", spline.Rebuild), "PathData Catmull-Rom, 500 samples: Rebuild, nothing changed");
 
             PathData timed = _scene.CreatePath(PathMovementSettings.Time(4f, AnimationCurve.EaseInOut(0f, 0f, 1f, 1f)),
                 EPathCurveType.Linear, Vector3.zero, new Vector3(10f, 0f, 0f));
-            Measure("PathData TimeBased with a curve: Rebuild, nothing changed", timed.Rebuild);
+            Assert.AreEqual(0, Measure("PathData TimeBased with a curve: Rebuild, nothing changed", timed.Rebuild), "PathData TimeBased with a curve: Rebuild, nothing changed");
 
             PathData withEvents = Line(10f, 2f);
             _scene.SetEvents(withEvents, (0.2f, EventWithEverything("first")), (0.6f, EventWithEverything("second")));
-            Measure("PathData with 2 events: Rebuild, nothing changed", withEvents.Rebuild);
+            Assert.AreEqual(0, Measure("PathData with 2 events: Rebuild, nothing changed", withEvents.Rebuild), "PathData with 2 events: Rebuild, nothing changed");
 
             PathData first = Line(10f, 2f);
             PathData second = _scene.CreatePath(PathMovementSettings.Speed(2f), EPathCurveType.Linear,
                 new Vector3(10f, 0f, 0f), new Vector3(10f, 0f, 10f));
             MultiPathData sequence = _scene.CreateSequence();
             sequence.SetSegments(new[] { new PathSegmentAuthoring(first), new PathSegmentAuthoring(second) });
-            Measure("MultiPathData, 2 segments: Rebuild, nothing changed", sequence.Rebuild);
+            Assert.AreEqual(0, Measure("MultiPathData, 2 segments: Rebuild, nothing changed", sequence.Rebuild), "MultiPathData, 2 segments: Rebuild, nothing changed");
 
             TestCircleShape shape = Circle();
-            Measure("Shape: Rebuild, nothing changed", shape.Rebuild);
+            Assert.AreEqual(0, Measure("Shape: Rebuild, nothing changed", shape.Rebuild), "Shape: Rebuild, nothing changed");
         }
 
         [Test]
@@ -162,7 +163,7 @@ namespace Common.TransformPath.Tests
             PathData path = Line(100000f, 1f);
             PathFollower follower = CreateFollower();
             follower.Play(PathPlaybackRequest.Single(path));
-            Measure("1 follower on a path: one frame", () => Frames(1));
+            Assert.AreEqual(0, Measure("1 follower on a path: one frame", () => Frames(1)), "1 follower on a path: one frame");
 
             Transform end = path.transform.GetChild(1);
             Measure("1 follower on a path that changes every frame: Rebuild and one frame", () =>
@@ -182,7 +183,7 @@ namespace Common.TransformPath.Tests
                 CreateMember().StartQueuedPlayback(manager, PathPlaybackRequest.Single(path).StartingAt(0.3f - 0.1f * i));
             Frames(30);
 
-            Measure("Queue of 3 members: one frame", () => Frames(1));
+            Assert.AreEqual(0, Measure("Queue of 3 members: one frame", () => Frames(1)), "Queue of 3 members: one frame");
         }
     }
 }

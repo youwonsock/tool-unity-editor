@@ -23,6 +23,9 @@ namespace Common.TransformPath
         [NonSerialized] private bool _building;
         [NonSerialized] private bool _changedWhileBuilding;
         [NonSerialized] private readonly List<PathData> _subscribed = new List<PathData>();
+        // A build reads its segments into these first and only makes arrays of them when something changed.
+        [NonSerialized] private readonly List<PathRoute.Segment> _segmentScratch = new List<PathRoute.Segment>();
+        [NonSerialized] private readonly List<int> _revisionScratch = new List<int>();
         // Segment paths that had not woken at the last build. Usually none in Play Mode.
         [NonSerialized] private PathData[] _unwatched = Array.Empty<PathData>();
 
@@ -173,8 +176,8 @@ namespace Common.TransformPath
                 return false;
             }
 
-            var built = new PathRoute.Segment[count];
-            var revisions = new int[count];
+            _segmentScratch.Clear();
+            _revisionScratch.Clear();
             float total = 0f;
             for (int i = 0; i < count; i++)
             {
@@ -191,15 +194,15 @@ namespace Common.TransformPath
                     error = $"Segment {i} path is not ready.";
                     return false;
                 }
-                if (!segment.TryResolveMovement(out PathMovementSettings movement, out error))
+                if (!TryResolveMovement(i, segment, out PathMovementSettings movement, out error))
                 {
                     error = $"Segment {i} movement settings are invalid: {error}";
                     return false;
                 }
                 float length = path.PathLength;
-                built[i] = new PathRoute.Segment(path, total, length, movement, segment.PreservePreviousSpeed,
-                    path.RuntimeEvents);
-                revisions[i] = path.Revision;
+                _segmentScratch.Add(new PathRoute.Segment(path, total, length, movement, segment.PreservePreviousSpeed,
+                    path.RuntimeEvents));
+                _revisionScratch.Add(path.Revision);
                 total += length;
             }
             if (!PathValueUtility.IsFinite(total) || total <= 0f)
@@ -211,22 +214,40 @@ namespace Common.TransformPath
             // earlier one; this build ignores its own paths' notices, so it looks again.
             for (int i = 0; i < count; i++)
             {
-                if (!built[i].Sampler.IsReady)
+                if (!_segmentScratch[i].Sampler.IsReady)
                 {
                     error = $"Segment {i} path is not ready.";
                     return false;
                 }
             }
 
-            geometryChanged = !HasSame(_childRevisions, revisions) || !Mathf.Approximately(_pathLength, total);
-            definitionChanged = _built == null || !HasSameStructure(built);
-            _unwatched = FindUnwatched(built);
-            _built = built;
-            _childRevisions = revisions;
-            _pathLength = total;
+            geometryChanged = !HasSameRevisions() || !Mathf.Approximately(_pathLength, total);
+            definitionChanged = _built == null || !HasSameStructure();
+            // A build that changed nothing keeps what it published, arrays included. The
+            // paths it watches for a silent destruction are the same ones then.
+            if (geometryChanged || definitionChanged)
+            {
+                _built = _segmentScratch.ToArray();
+                _childRevisions = _revisionScratch.ToArray();
+                _pathLength = total;
+                _unwatched = FindUnwatched(_built);
+            }
             _failed = false;
             error = null;
             return true;
+        }
+
+        // An Override segment's published movement stands for authoring that is exactly what made it.
+        private bool TryResolveMovement(int index, PathSegmentAuthoring segment, out PathMovementSettings movement,
+            out string error)
+        {
+            if (_built != null && index < _built.Length && segment.MatchesOverride(_built[index].Movement))
+            {
+                movement = _built[index].Movement;
+                error = null;
+                return true;
+            }
+            return segment.TryResolveMovement(out movement, out error);
         }
 
         private protected override void MarkFailed() => _failed = true;
@@ -270,28 +291,29 @@ namespace Common.TransformPath
         // What a sequence plays: each segment's path, its resolved movement and
         // its events. A path's own movement counts only through a segment that
         // takes it, so an Override segment keeps playing when it changes.
-        private bool HasSameStructure(PathRoute.Segment[] built)
+        private bool HasSameStructure()
         {
-            if (_built.Length != built.Length)
+            if (_built.Length != _segmentScratch.Count)
                 return false;
-            for (int i = 0; i < built.Length; i++)
+            for (int i = 0; i < _built.Length; i++)
             {
-                if (!ReferenceEquals(_built[i].Sampler, built[i].Sampler)
-                    || _built[i].PreservePreviousSpeed != built[i].PreservePreviousSpeed
-                    || !_built[i].Movement.IsSameAs(built[i].Movement)
-                    || !PathRuntimeEvent.AreSame(_built[i].Events, built[i].Events))
+                PathRoute.Segment segment = _segmentScratch[i];
+                if (!ReferenceEquals(_built[i].Sampler, segment.Sampler)
+                    || _built[i].PreservePreviousSpeed != segment.PreservePreviousSpeed
+                    || !_built[i].Movement.IsSameAs(segment.Movement)
+                    || !PathRuntimeEvent.AreSame(_built[i].Events, segment.Events))
                     return false;
             }
             return true;
         }
 
-        private static bool HasSame(int[] left, int[] right)
+        private bool HasSameRevisions()
         {
-            if (left == null || left.Length != right.Length)
+            if (_childRevisions == null || _childRevisions.Length != _revisionScratch.Count)
                 return false;
-            for (int i = 0; i < left.Length; i++)
+            for (int i = 0; i < _childRevisions.Length; i++)
             {
-                if (left[i] != right[i])
+                if (_childRevisions[i] != _revisionScratch[i])
                     return false;
             }
             return true;
@@ -299,6 +321,9 @@ namespace Common.TransformPath
 
         private void Subscribe()
         {
+            // Every build comes here; subscribing again each time would make new delegates each time.
+            if (IsSubscribedToItsPaths())
+                return;
             Unsubscribe();
             if (_segments == null)
                 return;
@@ -310,6 +335,27 @@ namespace Common.TransformPath
                 path.PathChanged += HandlePathChanged;
                 _subscribed.Add(path);
             }
+        }
+
+        // Whether the paths listened to are the authored ones, no more and no fewer.
+        private bool IsSubscribedToItsPaths()
+        {
+            int authored = _segments == null ? 0 : _segments.Count;
+            for (int i = 0; i < authored; i++)
+            {
+                PathData path = _segments[i].Path;
+                if (path != null && !_subscribed.Contains(path))
+                    return false;
+            }
+            for (int i = 0; i < _subscribed.Count; i++)
+            {
+                bool stillAuthored = false;
+                for (int j = 0; j < authored && !stillAuthored; j++)
+                    stillAuthored = ReferenceEquals(_segments[j].Path, _subscribed[i]);
+                if (!stillAuthored)
+                    return false;
+            }
+            return true;
         }
 
         private void Unsubscribe()
