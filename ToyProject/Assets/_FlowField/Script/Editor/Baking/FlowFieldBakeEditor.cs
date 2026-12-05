@@ -174,6 +174,9 @@ namespace Common.FlowField.Editor
             // replace a working asset.
             if (!manager.TryValidateBakeSettings(out string reason))
                 throw new InvalidOperationException($"FlowField Bake did not start: {reason}");
+            // Where the save would refuse to write, the bake does not run first.
+            if (!TryValidateBakeTarget(manager, out reason))
+                throw new InvalidOperationException($"FlowField Bake did not start: {reason}");
 
             if (manager.SpaceMode == FlowFieldSpaceMode.Volume3D)
             {
@@ -403,6 +406,7 @@ namespace Common.FlowField.Editor
             // The stable file name ends with it: <...>_<FileSuffix>.asset.
             internal readonly string FileSuffix;
             internal readonly string PropertyPath;
+            internal readonly Type AssetType;
             internal readonly Func<FlowFieldManagerConfig, UnityEngine.Object> Assigned;
 
             internal BakeTarget(
@@ -411,6 +415,7 @@ namespace Common.FlowField.Editor
                 string label,
                 string fileSuffix,
                 string propertyPath,
+                Type assetType,
                 Func<FlowFieldManagerConfig, UnityEngine.Object> assigned)
             {
                 Snapshot = snapshot;
@@ -418,6 +423,7 @@ namespace Common.FlowField.Editor
                 Label = label;
                 FileSuffix = fileSuffix;
                 PropertyPath = propertyPath;
+                AssetType = assetType;
                 Assigned = assigned;
             }
 
@@ -431,6 +437,7 @@ namespace Common.FlowField.Editor
             "Surface2D Bake",
             "SurfaceBake",
             FlowFieldManager.PropertyNames.SurfaceBakeData,
+            typeof(FlowFieldSurfaceBakeData),
             config => config.BakeAssets.Surface);
 
         private static readonly BakeTarget VolumeTarget = new BakeTarget(
@@ -439,7 +446,24 @@ namespace Common.FlowField.Editor
             "Volume3D Bake",
             "VolumeBake",
             FlowFieldManager.PropertyNames.VolumeBakeData,
+            typeof(FlowFieldVolumeBakeData),
             config => config.BakeAssets.Volume);
+
+        /// <summary>
+        /// Whether the Manager's bake could save where it would write: see
+        /// <see cref="FlowFieldBakeAssetUtility.TryValidateTarget"/>.
+        /// </summary>
+        internal static bool TryValidateBakeTarget(FlowFieldManager manager, out string reason)
+        {
+            BakeTarget target = BakeTarget.For(manager.SpaceMode);
+            return FlowFieldBakeAssetUtility.TryValidateTarget(
+                manager,
+                target.Assigned(manager.CaptureConfig()) as FlowFieldBakeAsset,
+                target.FileSuffix,
+                target.ModeName,
+                target.AssetType,
+                out reason);
+        }
 
         private static void SaveSurfaceBake(
             FlowFieldManager manager,

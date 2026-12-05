@@ -95,6 +95,13 @@ namespace Common.FlowField.Editor
             {
                 if (Application.isPlaying)
                     EditorGUILayout.HelpBox("Bake and Clear Bake run in Edit Mode.", MessageType.None);
+                // The bake asset lies next to the scene, so an unsaved scene
+                // has nowhere to put it; say so before the bake computes anything.
+                else if (!FlowFieldBakeAssetUtility.IsInSavedScene(manager))
+                {
+                    disableBake = true;
+                    EditorGUILayout.HelpBox(FlowFieldBakeAssetUtility.UnsavedSceneMessage, MessageType.Warning);
+                }
                 if (manager.BakeMode == FlowFieldBakeMode.BakedBase)
                     EditorGUILayout.HelpBox(
                         "BakedBase: the bake supplies the Surface and obstacles, and the session solves the Goal "

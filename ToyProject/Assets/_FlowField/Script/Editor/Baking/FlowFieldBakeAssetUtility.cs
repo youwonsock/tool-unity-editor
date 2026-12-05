@@ -23,11 +23,11 @@ namespace Common.FlowField.Editor
         /// </summary>
         internal static string OwnerId(FlowFieldManager manager)
         {
-            if (!manager.gameObject.scene.IsValid() || string.IsNullOrEmpty(manager.gameObject.scene.path))
-                throw new InvalidOperationException("Save the scene before baking.");
+            if (!IsInSavedScene(manager))
+                throw new InvalidOperationException(UnsavedSceneMessage);
             GlobalObjectId id = GlobalObjectId.GetGlobalObjectIdSlow(manager);
             if (id.targetObjectId == 0)
-                throw new InvalidOperationException("Save the scene before baking.");
+                throw new InvalidOperationException(UnsavedSceneMessage);
             return id.ToString();
         }
 
@@ -133,6 +133,56 @@ namespace Common.FlowField.Editor
                     $"{modeName} Bake target '{assetPath}' belongs to another Manager. "
                     + "Move or delete that asset before baking.");
         }
+
+        /// <summary>
+        /// Whether a bake of this Manager could save: the checks the save
+        /// makes of its target (a saved scene, a usable file name, no foreign
+        /// asset at the path), made before the bake computes anything. It
+        /// creates nothing. The save still checks, as the target can change
+        /// while the bake runs.
+        /// </summary>
+        internal static bool TryValidateTarget(
+            FlowFieldManager manager,
+            FlowFieldBakeAsset assigned,
+            string suffix,
+            string modeName,
+            Type assetType,
+            out string reason)
+        {
+            reason = null;
+            try
+            {
+                string ownerId = OwnerId(manager);
+                string assetPath = ResolveAssetPath(manager, assigned, ownerId, suffix);
+                ValidateTargetOwnership(
+                    AssetDatabase.LoadAssetAtPath(assetPath, assetType) as FlowFieldBakeAsset,
+                    AssetDatabase.LoadMainAssetAtPath(assetPath),
+                    assetPath,
+                    modeName,
+                    ownerId);
+                return true;
+            }
+            catch (Exception exception) when (exception is InvalidOperationException || exception is ArgumentException)
+            {
+                // An ArgumentException appends its parameter name on a second line.
+                string message = exception.Message ?? string.Empty;
+                int lineEnd = message.IndexOfAny(new[] { '\r', '\n' });
+                reason = lineEnd < 0 ? message : message.Substring(0, lineEnd);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// A scene that was never saved has no path for the bake asset to lie
+        /// next to. The Inspector asks this on every repaint, so it reads only
+        /// the scene path; <see cref="TryValidateTarget"/> makes the full check.
+        /// </summary>
+        internal static bool IsInSavedScene(FlowFieldManager manager)
+            => manager != null
+                && manager.gameObject.scene.IsValid()
+                && !string.IsNullOrEmpty(manager.gameObject.scene.path);
+
+        internal const string UnsavedSceneMessage = "Save the scene before baking.";
 
         private static void ValidateFileName(string value)
         {
