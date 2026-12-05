@@ -361,7 +361,7 @@ Manager의 Obstacle Clearance, Max Slope, Max Step Height가 `Default` 유형입
   - World의 명령과 갱신은 모든 영역 Manager의 작업 하나로 돌아, 그 사이 이벤트는 world가 끝난 뒤 핸들러에 갑니다. Modifier 코드 안에서는 world 명령을 거부합니다. 영역이 나가면 그 세션의 갱신 기록도 지웁니다. 한 world의 갱신 실패는 로그로 남기고, 그 world의 나머지와 다른 world의 갱신은 계속합니다.
   - 영역이 하나라도 들어와 있는 동안 World Asset의 Space Mode, Cell Size, Lattice Origin을 바꾸면 되돌리고 경고합니다("The Space Mode, Cell Size and Lattice Origin of the FlowField World ... can change only while no area is joined."). 영역은 첫 영역이 들어올 때의 lattice에 있습니다. 모든 영역이 나간 뒤 바꿉니다.
 - **World Bake:**
-  - Editor에서 world Inspector의 Bake(`FlowFieldWorldBaker`)가 열린 장면의 그 world Manager 가운데 활성 GameObject의 것을 모두 모아(비활성인 것은 이름을 알리고 뺍니다), Init과 같은 검사(설정, Agent 유형, lattice, 겹침)를 한 뒤 Play와 떨어진 영역 집합(`FlowFieldWorldAreas.CreateDetached`)에 넣습니다. 영역마다 Agent 유형별 Edit Mode 세션을 RuntimeDynamic 설정으로 만들어 Physics에서 칸을 빌드합니다. StaticBaked·BakedBase 영역도 Physics로 빌드하므로, 그 Bake Asset과 장면이 맞아야 Play와 같은 칸이 됩니다.
+  - Editor에서 world Inspector의 Bake(`FlowFieldWorldBaker`)가 열린 장면의 그 world Manager 가운데 켜져 있고 활성 GameObject에 있는 것을 모두 모아(꺼졌거나 비활성인 것은 이름을 알리고 뺍니다. Play에서 world에 들어가지 않는 Manager와 같은 기준입니다), Init과 같은 검사(설정, Agent 유형, lattice, 겹침)를 한 뒤 Play와 떨어진 영역 집합(`FlowFieldWorldAreas.CreateDetached`)에 넣습니다. 영역마다 Agent 유형별 Edit Mode 세션을 RuntimeDynamic 설정으로 만들어 Physics에서 칸을 빌드합니다. StaticBaked·BakedBase 영역도 Physics로 빌드하므로, 그 Bake Asset과 장면이 맞아야 Play와 같은 칸이 됩니다.
   - Bake Goal마다 Play와 같은 World Goal 탐색(seed, epoch, 경계 연결 규칙)을 seed가 더 바뀌지 않고 빌드할 세션이 없을 때까지 돌립니다(`FlowFieldWorldGoals.IsSettled`). 그 뒤 각 영역 바깥 경계 칸 중 Goal에 닿는 칸의 lattice 좌표, 걸음 수, Surface2D 높이를 Agent 유형별로 `FlowFieldWorldBake`에 담아 World Asset에 씁니다(Undo, Asset이면 저장). 같은 칸의 Bake Goal은 한 번만 탐색하고, 어느 영역에도 없는 Bake Goal은 거부합니다.
   - Bake는 World의 Space Mode, Cell Size, Lattice Origin과 영역들의 lattice 상자를 함께 저장하고, World 값이 다르면 쓰지 않습니다. world Inspector는 열린 장면의 영역이 지금 상자로 Bake에 없으면 경고합니다. 장면의 바닥과 장애물은 검사하지 않으므로 장면을 바꾸면 다시 Bake합니다. Bake 뒤에 더한 영역을 불러오지 않으면 Bake는 그 영역을 모르므로, 그 영역을 거쳐야만 Goal에 닿는 Bake한 영역은 닿지 못합니다. Bake한 걸음 수는 Bake 때의 모든 영역을 거친 길이라, Play에서 불러온 영역의 바뀐 입력은 불러오지 않은 칸의 값에 들어가지 않습니다. 고정값이므로 epoch 보호가 필요 없습니다.
   - Goal을 품은 영역을 불러왔으면 Bake를 쓰지 않습니다. 그래서 Goal 영역과 다른 영역 사이가 불러오지 않은 영역뿐이면 그 영역은 여전히 Goal에 닿지 않습니다.
@@ -371,7 +371,8 @@ Manager의 Obstacle Clearance, Max Slope, Max Step Height가 `Default` 유형입
   - 닿는 영역이 없는 경계 너머 걸음과, 영역의 Goal이 아닌 필드의 경계 너머 걸음은 격자 밖처럼 멈춥니다.
 - **공유 등록:**
   - `FlowFieldWorld.RegisterDynamicObstacle`·`NotifyDynamicObstacleMoved`·`NotifyObstacleRegionDirty`와 `RegisterVectorModifier`·`NotifyModifierChanged`(와 해제)는 world의 모든 영역에 나눠 줍니다. 격자에 닿지 않는 영역은 등록만 유지하므로, 영역을 넘어 움직이는 장애물도 한 번 등록하면 됩니다.
-  - 매 프레임 빌드 전에 새로 들어온 영역, Fault 뒤 재시작한 영역, 다시 Init한 영역이 빠진 등록을 받습니다(`FlowFieldWorldRegistrations`). StaticBaked 영역은 받지 않고, 한 영역의 실패(예: 같은 Priority)는 한 번 로그로 남기고 그 영역 세션이 다시 시작할 때까지 다시 시도하지 않으며, 다른 영역을 막지 않습니다. 끝난 세션 수명이나 없어진 등록의 실패 기록은 지웁니다. 꺼진 영역은 공유 등록을 돌려주고, 켜면 다시 받습니다.
+  - 등록할 때는 그 하나만 각 영역에 넘깁니다. 그래서 여러 개를 이어서 등록해도 앞서 등록한 것들을 매번 다시 확인하지 않습니다.
+  - 매 프레임 빌드 전에 새로 들어온 영역, Fault 뒤 재시작한 영역, 다시 Init한 영역이 빠진 등록을 받습니다(`FlowFieldWorldRegistrations`). 이 확인은 프레임마다 영역 수 × 등록 수만큼 조회합니다. StaticBaked 영역은 받지 않고, 한 영역의 실패(예: 같은 Priority)는 한 번 로그로 남기고 그 영역 세션이 다시 시작할 때까지 다시 시도하지 않으며, 다른 영역을 막지 않습니다. 끝난 세션 수명이나 없어진 등록의 실패 기록은 지웁니다. 꺼진 영역은 공유 등록을 돌려주고, 켜면 다시 받습니다.
   - World 해제는 각 Manager에서 그 Collider나 Modifier를 해제하므로, 같은 대상을 Manager에 따로 등록했다면 그것도 풀립니다. Manager를 끌 때 돌려주는 공유 등록도 같아서, 켜면 world 등록으로만 돌아옵니다.
 
 - **한계:**
@@ -457,6 +458,8 @@ Manager의 Obstacle Clearance, Max Slope, Max Step Height가 `Default` 유형입
 - Play Mode의 Surface 표시는 합성을 거친 최종 결과이므로 Asset의 원본 방향과 다를 수 있습니다. 표시는 게시 필드의 층에서 읽습니다(씬 층의 지면, 주체 층의 막힘, Goal 층의 플래그·최종 방향·Modifier 영향).
 - 그릴 때 Display Settings는 칸마다가 아니라 한 번만 읽습니다.
 - Volume 표시는 갱신 요청이 있거나 상태가 바뀔 때만 Scene View와 열린 Manager Inspector를 repaint하고, Bake를 검증하는 동안에는 보여 주는 진행률(%)이 바뀔 때만 repaint합니다.
+- Play 중의 Volume 표시는 게시 필드가 만들어질 때의 Bake Asset(Revision과 내용 세대)을 지금 설정의 Asset과 비교합니다. Play 중에 Asset을 고치거나 다시 가져오면 게시 필드는 옛 내용으로 만든 것이므로 벡터를 숨기고 그 이유를 보이며, `RequestRebuild()`가 Asset을 다시 읽은 뒤 다시 보입니다.
+- world Inspector의 Bake 상태는 열린 장면의 Manager를 모두 찾아 만들므로 0.5초에 한 번, 그리고 설정 편집·Bake·Clear 직후에 다시 읽습니다.
 - Volume 표시의 Bake 검증 결과는 Asset의 Revision이나 내용 세대가 바뀌거나 Asset 파일을 다시 가져올 때(`FlowFieldVolumeVisualizationAssetPostprocessor`)만 다시 만들고, Undo나 계층 변경 같은 에디터 변경은 표시만 새로 고칩니다.
 - Manager를 껐다 켜도 Volume 검증 결과는 남고, 파괴된 Manager만 표시 상태를 지웁니다. Manager Inspector의 문맥 메뉴 "Refresh Volume3D Visualization"으로 다시 그리게 할 수 있습니다.
 - Inspector의 Priority 중복 경고는 Edit Mode에서 Manager마다 결과를 보관하고, 계층·속성 변경, Undo, Play Mode 전환, 씬 닫기, Modifier Volume Inspector 편집 때 버립니다. Play Mode에서는 스크립트가 Priority를 바꿔도 에디터 이벤트가 없으므로 보관하지 않습니다.
