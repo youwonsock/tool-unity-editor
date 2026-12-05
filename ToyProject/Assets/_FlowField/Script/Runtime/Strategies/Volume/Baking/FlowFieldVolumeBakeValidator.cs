@@ -154,7 +154,7 @@ namespace Common.FlowField
             {
                 _phase = Phase.Complete;
                 _status = FlowFieldVolumeBakeValidationStatus.Invalid;
-                _error = "Volume3D Bake contains more than 1,000,000 cells.";
+                _error = $"Volume3D Bake contains more than {FlowFieldLayoutUtility.MaxVolumeCellCount.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} cells.";
                 return;
             }
 
