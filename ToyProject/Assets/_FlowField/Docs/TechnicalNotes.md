@@ -54,18 +54,18 @@ Inspector는 그룹마다 제목을 달고, 지금 Space Mode가 읽지 않는 �
 
 `StaticBaked`와 `BakedBase`는 Editor에서 미리 계산한 Bake Asset을 읽습니다. `StaticBaked`는 Physics와 BFS 없이 필드 전체를 로드하고, `BakedBase`는 바닥과 장애물 막힘만 가져와 Goal과 장애물 변화를 런타임에 계산합니다.
 
-1. 씬을 저장합니다. 저장하지 않은 씬에서는 "Save the scene before baking."으로 실패합니다.
+1. 씬을 저장합니다. 저장하지 않은 씬에서는 Inspector가 "Save the scene before baking."을 보이고 Bake 버튼을 끕니다.
 2. Manager의 Bake Mode를 `StaticBaked`나 `BakedBase`로 둡니다. `RuntimeDynamic`에는 Bake 버튼이 없습니다.
-3. Edit Mode에서 Manager Inspector의 "Bake / ReBake FlowField"를 누릅니다. 메뉴 "Tools/FlowField/Bake All Managers In Open Scenes"는 열린 씬에서 Bake Asset을 쓰는 Manager를 차례로 모두 Bake합니다. 진행 중에는 Inspector의 "Cancel Bake"나 진행 창으로 취소합니다.
+3. Edit Mode에서 Manager Inspector의 "Bake / ReBake FlowField"를 누릅니다. 메뉴 "Tools/FlowField/Bake All Managers In Open Scenes"는 열린 씬에서 Bake Asset을 쓰는 Manager를 차례로 모두 Bake합니다. 진행 중에는 Inspector의 "Cancel Bake"나 진행 창의 Cancel로 취소합니다. 둘 다 지금 Bake와 기다리는 Bake를 모두 멈춥니다.
 4. Bake는 Asset을 씬 옆, 씬 이름의 폴더(`<씬 폴더>/<씬 이름>/`)에 만들고 Manager의 Surface 또는 Volume 칸에 연결합니다. 이 Manager가 Bake한 Asset이 이미 연결돼 있으면 그 Asset을 덮어씁니다.
 
-- Bake는 시작 전에 Init과 같은 설정 검사를 합니다. Bake Asset 자체와 `StaticBaked`의 `Sweep Unregistered` 금지만 빼고 검사하며, 통과하지 못하면 버튼이 꺼지고 Asset을 쓰지 않습니다.
+- Bake는 시작 전에 Init과 같은 설정 검사를 합니다. Bake Asset 자체와 `StaticBaked`의 `Sweep Unregistered` 금지만 빼고 검사하며, 통과하지 못하면 버튼이 꺼지고 Asset을 쓰지 않습니다. 저장할 자리도 계산 전에 검사합니다(저장된 씬인지, Manager 이름이 파일 이름이 되는지, 그 경로에 다른 종류의 Asset이나 다른 Manager의 Bake가 없는지). 걸리면 "FlowField Bake did not start: ..."로 시작하지 않고, 저장할 때 한 번 더 검사합니다.
 - Bake 도중 설정이 바뀌거나 Play Mode에 들어가면 Bake를 멈추고 기존 Asset을 그대로 둡니다.
 - Bake에 들어가는 설정(격자, Manager 위치, Surface 설정, Obstacle Layer·Clearance)이나 장면의 바닥·장애물을 바꾸면 다시 Bake합니다. `StaticBaked`는 Goal(Goal Transform 위치, Goal Influence Radius)을 바꿔도 다시 Bake합니다. 맞지 않는 Asset은 Inspector와 `Init()`이 같은 문구로 거부합니다.
 - Asset의 `HasCurrentFormat`이 false면 지금 코드가 읽지 않는 형식이므로 다시 Bake합니다.
 - Clear Bake는 Manager의 참조만 지우고 Asset 파일은 남깁니다. 씬을 옮기거나 씬·Manager 이름을 바꾼 뒤 참조가 빈 채로 Bake하면 새 경로에 Asset을 만들고 원래 경로의 Asset은 남으므로, 필요 없으면 직접 지웁니다.
 - Asset은 자기를 Bake한 Manager를 기억합니다. 복제한 Manager를 Bake하면 원래 Asset을 덮어쓰지 않고 자기 Asset을 새로 만들어 연결합니다.
-- **World Bake:** `FlowFieldWorld` Asset의 Bake Goals에 위치를 넣고, 그 world의 장면을 모두 Additive로 연 Edit Mode에서 world Inspector의 "Bake"를 누릅니다. 열린 장면의 영역 Manager마다 Agent 유형별로 Physics에서 칸을 만들고(RuntimeDynamic처럼), Bake Goal마다 Play와 같은 World Goal 탐색을 돌려 각 영역 바깥 경계 칸의 걸음 수를 Asset에 저장합니다. Play에서 World Goal이 Bake Goal과 같은 칸에 있고 그 칸을 품은 영역을 불러오지 않았으면, 불러온 영역은 직선 추정 대신 Bake한 걸음 수로 경계까지 이끕니다. 장면을 바꾸거나 영역을 더하면 다시 Bake합니다(world Inspector가 Bake에 없는 열린 영역을 경고합니다). World의 Space Mode·Cell Size·Lattice Origin을 바꾼 Bake는 쓰지 않습니다. 장면이나 Manager의 Bake Asset은 바꾸지 않습니다.
+- **World Bake:** `FlowFieldWorld` Asset의 Bake Goals에 위치를 넣고, 그 world의 장면을 모두 Additive로 연 Edit Mode에서 world Inspector의 "Bake"를 누릅니다. 열린 장면의 영역 Manager마다 Agent 유형별로 Physics에서 칸을 만들고(RuntimeDynamic처럼), Bake Goal마다 Play와 같은 World Goal 탐색을 돌려 각 영역 바깥 경계 칸의 걸음 수를 Asset에 저장합니다. Play에서 World Goal이 Bake Goal과 같은 칸에 있고 그 칸을 품은 영역을 불러오지 않았으면, 불러온 영역은 직선 추정 대신 Bake한 걸음 수로 경계까지 이끕니다. 장면을 바꾸거나 영역을 더하면 다시 Bake합니다(world Inspector가 Bake에 없는 열린 영역을 경고합니다). World의 Space Mode·Cell Size·Lattice Origin을 바꾼 Bake는 쓰지 않습니다. 장면이나 Manager의 Bake Asset은 바꾸지 않습니다. 비활성 GameObject의 Manager는 Play에서 꺼진 Manager처럼 영역이 아니므로 Bake에서 빠지고, Bake 결과 메시지와 world Inspector가 빠진 Manager의 이름을 알립니다.
 - `BakedBase`는 장애물 변화(등록·해제·이동·영역 알림)가 닿은 영역만 Physics로 다시 조회하므로, Bake 때 막혔던 자리도 옮긴 장애물이면 풀립니다. 그러나 Bake 뒤 아무도 지켜보지 않을 때 옮긴 장면 장애물(등록 전이나 알리지 않은 이동)은 모르므로 Bake 때 자리가 막힌 채 남습니다. `Sweep Unregistered`를 켜면 새 자리는 반영되고, Volume3D는 Bake 때 자리도 풉니다. 장면 장애물을 Editor에서 옮겼다면 다시 Bake합니다.
 
 ### 런타임 API
@@ -185,7 +185,8 @@ Inspector는 그룹마다 제목을 달고, 지금 Space Mode가 읽지 않는 �
   - Bake Asset의 검증과 쓰기(`Apply`), Volume 표시의 검증기 `FlowFieldVolumeBakeValidator`
   - 표시가 읽는 게시 필드 `FlowFieldField`와 Goal 표식 `FlowFieldGoalFlags`, Surface 표시의 가장 가까운 지면 찾기 `FlowFieldSurfaceGraphTraversal`
   - Modifier 규칙(`FlowFieldModifierRegistry.DuplicatePriorityMessage`, `FlowFieldModifierInfluence.TryValidateInfluenceCollider`)
-  - World Bake가 쓰는 영역 구성(`FlowFieldWorldAreas.CreateDetached`, 영역 구성원 `IFlowFieldWorldMember`, `FlowFieldWorldGoals`), Bake 결과 `FlowFieldWorldBake`, Manager의 Agent 유형 설정(`CaptureAgentConfig`, `TryValidateAgentTypes`)
+  - World Bake가 쓰는 영역 구성(`FlowFieldWorldAreas.CreateDetached`, 영역 구성원 `IFlowFieldWorldMember`, `FlowFieldWorldGoals`), Bake 결과 `FlowFieldWorldBake`, Manager의 Agent 유형 설정(`CaptureAgentConfig`, `TryValidateAgentTypes`, `ConfiguredAgentTypeCount`, `ConfiguredAgentTypeName`). World Bake는 유형마다의 세션을 `FlowFieldSpaceStrategy.CreateSession`으로 직접 만들고, 세션이 할 일을 마쳤는지(`HasActiveBuild`, `HasOwedInput`, `HasPendingRequest`)와 World Goal의 필드(`GoalField`)를 읽습니다
+  - 미리보기가 켜진 Modifier를 자기 세션에 넣는 `RegisterModifierCommand`, Inspector의 lattice 검사 `TryValidateWorldLattice`, Volume 표시가 검증을 마친 payload를 Asset의 검증 캐시에 넣는 `RecordValidatedPayload`
 - `FlowFieldBakeService`는 레이아웃(`TryGetLayout`)과 설정 검사(`TryValidateConfig`, `TryValidateBakeSettings`)를 strategy로, 요청과 Goal 해석은 Builder 정적 함수로 만듭니다. 두 모드의 독립 Bake 세션(Surface2D는 지면 scan이 끝난 뒤 `CreateSurfaceBakeSession`, Volume3D는 `CreateVolumeBakeSession`)도 만듭니다.
 - Volume 표시는 Init이 payload 전에 하는 검사(`TryValidateVolumeConfigBeforePayload`)를 같은 순서·문구로 하고, payload는 단계로 나눠 검증합니다. 검증이 끝났거나 설정이 바뀌면 그 결과를 Bake 검증 캐시에 넣고 `TryValidateConfig`를 그대로 돌립니다.
 - Bake 입력 해시(`ComputeBakeInputHash`)는 BakeService가 설정 스냅샷으로 계산하고, Bake는 프레임마다 시작 때의 값과 비교합니다(`CaptureInputGeneration`).
@@ -214,7 +215,7 @@ Inspector는 그룹마다 제목을 달고, 지금 Space Mode가 읽지 않는 �
   - Goal 층(`FlowFieldGoalLayer`): Goal 범위 Topology, Goal 플래그, 다음 칸, 기본·최종 방향과 속도, Modifier 영향(Surface2D), Goal 활성 여부와 Goal 칸. [추가 Goal](#추가-goal)의 층은 Goal까지의 걸음 수도 둡니다.
 - 끝난 풀이는 새 입력이 들어와 있어도 게시합니다. 계속 움직이는 Goal 때문에 결과가 끊기지 않게 하기 위해서입니다. Grid나 설정이 바뀌었거나 Goal이 사라진 경우만 거부합니다.
 - `NotifyCellsDirty`는 격자를 그대로 두므로 진행 중인 빌드를 거부하지 않고(Surface `Ground` flag), 바닥은 다음 빌드가 다시 scan합니다. 바닥이 실제로 바뀌었으면 그 빌드가 새 격자처럼 전체를 다시 만듭니다.
-- Revision은 두 모드 모두 게시 내용(셀 상태, 방향, 속도, Goal)이 실제로 바뀔 때만 늘고, 그때 `FieldChanged`를 보냅니다. 추가 Goal의 필드도 같습니다. Volume은 `FlowFieldField.HasSameContent`로 층마다 비교하고(memcmp), Surface는 commit Job이 바뀐 칸을 찾습니다. 기본 방향·속도와 지면 Topology는 다른 값에서 정해지므로 비교하지 않습니다.
+- Revision은 두 모드 모두 게시 내용(셀 상태, 방향, 속도, Goal)이 실제로 바뀔 때만 늘고, 그때 `FieldChanged`를 보냅니다. 추가 Goal의 필드도 같습니다. Volume은 `FlowFieldField.HasSameContent`로 층마다 비교하고(memcmp), Surface는 commit Job이 바뀐 칸을 찾습니다. 지면 Topology는 막힘과 지면에서 정해지므로 두 모드 모두 비교하지 않습니다. 기본 방향·속도는 Volume과 추가 Goal에서는 다음 칸에서 정해지므로 비교하지 않고, Surface commit Job은 다른 배열과 함께 비교합니다.
 - 내용이 같아도 요청 스냅샷 갱신, 불확실 영역 정리, Ready 전환은 그대로 합니다.
 - Revision은 Session이 세지만, Space Mode를 바꿔 Manager가 새 Session을 만들면 이전 Session의 값에서 이어 셉니다(`ContinueRevision`). 그래서 한 Manager는 두 필드에 같은 Revision을 보이지 않습니다.
 
@@ -265,7 +266,7 @@ Inspector는 그룹마다 제목을 달고, 지금 Space Mode가 읽지 않는 �
 - 새 결과가 게시되기 전까지 Ready가 아니고, `ClampPositionToGrid`는 최신 요청의 격자로 계속 동작합니다.
 - 비활성 상태에서 `Init()`해도 요청은 바로 제출하므로, 두 모드 모두 그 격자로 Clamp하고 장애물 통지를 받습니다. 이 세션은 켜질 때까지 scheduler에 들어가지 않으므로, 한 번도 켜지 않고 파괴한 Manager(Unity가 `OnDestroy`를 부르지 않습니다)도 다음 Play로 남지 않습니다.
 - `Init()`이 Play Mode에서만 되는 것은, Edit Mode에서는 이 컴포넌트의 `OnDestroy`가 불리지 않아 거기서 만든 세션이 Manager가 사라진 뒤에도 runtime scheduler에 남기 때문입니다.
-- 수명이 끝나면 실행 중인 풀이 Job에 취소를 요청하고 끝날 때까지 기다립니다. Job은 4,096셀마다 취소를 확인합니다.
+- 수명이 끝나면 실행 중인 풀이 Job에 취소를 요청하고 끝날 때까지 기다립니다. 탐색 루프(BFS, 탈출 방향)는 4,096셀마다, 나머지 단계는 시작할 때 취소를 확인합니다. 그래서 Volume3D에서 격자를 한 번 훑는 단계(초기화, 막힌 Goal 칸 대신 쓸 가장 가까운 열린 칸 찾기, 탈출 방향의 시작 칸 모으기)는 시작한 뒤에는 끝까지 돌고, 기다림은 길어야 격자를 한 번 훑는 시간입니다.
 
 ### Play 중 Inspector 편집
 
@@ -475,7 +476,7 @@ Manager의 Obstacle Clearance, Max Slope, Max Step Height가 `Default` 유형입
   - World의 명령과 갱신은 모든 영역 Manager의 작업 하나로 돌아, 그 사이 이벤트는 world가 끝난 뒤 핸들러에 갑니다. Modifier 코드 안에서는 world 명령을 거부합니다. 영역이 나가면 그 세션의 갱신 기록도 지웁니다. 한 world의 갱신 실패는 로그로 남기고, 그 world의 나머지와 다른 world의 갱신은 계속합니다.
   - 영역이 하나라도 들어와 있는 동안 World Asset의 Space Mode, Cell Size, Lattice Origin을 바꾸면 되돌리고 경고합니다("The Space Mode, Cell Size and Lattice Origin of the FlowField World ... can change only while no area is joined."). 영역은 첫 영역이 들어올 때의 lattice에 있습니다. 모든 영역이 나간 뒤 바꿉니다.
 - **World Bake:**
-  - Editor에서 world Inspector의 Bake(`FlowFieldWorldBaker`)가 열린 장면의 그 world Manager를 모두 모아, Init과 같은 검사(설정, Agent 유형, lattice, 겹침)를 한 뒤 Play와 떨어진 영역 집합(`FlowFieldWorldAreas.CreateDetached`)에 넣습니다. 영역마다 Agent 유형별 Edit Mode 세션을 RuntimeDynamic 설정으로 만들어 Physics에서 칸을 빌드합니다. StaticBaked·BakedBase 영역도 Physics로 빌드하므로, 그 Bake Asset과 장면이 맞아야 Play와 같은 칸이 됩니다.
+  - Editor에서 world Inspector의 Bake(`FlowFieldWorldBaker`)가 열린 장면의 그 world Manager 가운데 활성 GameObject의 것을 모두 모아(비활성인 것은 이름을 알리고 뺍니다), Init과 같은 검사(설정, Agent 유형, lattice, 겹침)를 한 뒤 Play와 떨어진 영역 집합(`FlowFieldWorldAreas.CreateDetached`)에 넣습니다. 영역마다 Agent 유형별 Edit Mode 세션을 RuntimeDynamic 설정으로 만들어 Physics에서 칸을 빌드합니다. StaticBaked·BakedBase 영역도 Physics로 빌드하므로, 그 Bake Asset과 장면이 맞아야 Play와 같은 칸이 됩니다.
   - Bake Goal마다 Play와 같은 World Goal 탐색(seed, epoch, 경계 연결 규칙)을 seed가 더 바뀌지 않고 빌드할 세션이 없을 때까지 돌립니다(`FlowFieldWorldGoals.IsSettled`). 그 뒤 각 영역 바깥 경계 칸 중 Goal에 닿는 칸의 lattice 좌표, 걸음 수, Surface2D 높이를 Agent 유형별로 `FlowFieldWorldBake`에 담아 World Asset에 씁니다(Undo, Asset이면 저장). 같은 칸의 Bake Goal은 한 번만 탐색하고, 어느 영역에도 없는 Bake Goal은 거부합니다.
   - Bake는 World의 Space Mode, Cell Size, Lattice Origin과 영역들의 lattice 상자를 함께 저장하고, World 값이 다르면 쓰지 않습니다. world Inspector는 열린 장면의 영역이 지금 상자로 Bake에 없으면 경고합니다. 장면의 바닥과 장애물은 검사하지 않으므로 장면을 바꾸면 다시 Bake합니다. Bake 뒤에 더한 영역을 불러오지 않으면 Bake는 그 영역을 모르므로, 그 영역을 거쳐야만 Goal에 닿는 Bake한 영역은 닿지 못합니다. Bake한 걸음 수는 Bake 때의 모든 영역을 거친 길이라, Play에서 불러온 영역의 바뀐 입력은 불러오지 않은 칸의 값에 들어가지 않습니다. 고정값이므로 epoch 보호가 필요 없습니다.
   - Goal을 품은 영역을 불러왔으면 Bake를 쓰지 않습니다. 그래서 Goal 영역과 다른 영역 사이가 불러오지 않은 영역뿐이면 그 영역은 여전히 Goal에 닿지 않습니다.

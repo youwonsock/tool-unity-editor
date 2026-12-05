@@ -41,7 +41,7 @@ Surface2D 에이전트 1,000개가 미로를 지나 위층 Goal로 갑니다. �
 **접근:** Goal에서 거꾸로 넓혀 가는 탐색(BFS) 한 번으로 모든 칸의 다음 칸을 정해 두면, 주체가 몇 개든 조회는 칸 하나를 읽는 일입니다. `FlowFieldManager` 하나가 다음 순서로 필드를 만들고 게시합니다.
 
 1. **입력:** Goal, 장애물, Modifier의 변화는 API 호출과 컴포넌트 통지로 받습니다. 통지가 바뀐 곳을 알려 주므로 씬을 폴링하지 않습니다(선택 기능인 미등록 장애물 sweep만 주기적으로 조회합니다).
-2. **칸 만들기:** Surface2D는 `RaycastCommand` 묶음으로 바닥 높이와 법선을 얻어 경사·단차로 걸을 수 있는 칸과 이웃 연결을 정하고, Collider가 닿는 칸을 막습니다. Volume3D는 칸 상자마다 `OverlapBox`로 막힘을 확인합니다. 장애물이 움직이면 그 영역만 다시 확인합니다.
+2. **칸 만들기:** Surface2D는 `RaycastCommand` 묶음으로 바닥 높이와 법선을 얻어 경사·단차로 걸을 수 있는 칸과 이웃 연결을 정하고, Collider가 닿는 칸을 막습니다. Volume3D는 64칸씩 `OverlapBox` 한 번으로 후보 Collider를 모으고, 후보가 닿는 칸만 칸 상자로 막힘을 확인합니다. 장애물이 움직이면 그 영역만 다시 확인합니다.
 3. **풀이:** Goal에서 BFS를 Burst Job으로 워커 스레드에서 돌려 칸마다 다음 칸과 방향을 정합니다.
 4. **합성:** Goal 영향 밖의 칸에는 Default Direction을 쓰고, 그 위에 Modifier(속도 배율, 방향 노이즈)를 Priority 순서로 덮습니다.
 5. **게시:** 완성된 필드만 바꿔 끼웁니다. 다음 빌드가 도는 동안에도 조회는 이전 필드로 답하고, 내용이 실제로 바뀌었을 때만 `Revision`과 `FieldChanged`가 움직입니다.
@@ -288,6 +288,8 @@ Manager 설정 항목, Bake 절차, API마다의 세부 동작, 상태마다 각
 | `EditorBake` | Editor 미리보기, Bake 거부·대상·복제·다시 Bake |
 
 - 규칙으로 정할 수 없는 기대값(필드 해시, 셀 수)은 기록값으로 고정합니다. Edit Mode storm은 seed와 단계 번호로 같은 실행을 다시 만듭니다.
+- **빠른 묶음:** Play Mode에 들어가지 않고 Bake도 기다리지 않는 fixture는 `Fast` 분류도 가집니다(약 30초). 코드를 고친 뒤 먼저 이 묶음을 돌립니다.
+- **배치 실행:** `Tools/run-flowfield-tests.sh`가 작업 폴더의 스냅샷에서 전체를 돌리므로 열어 둔 Editor를 닫지 않아도 됩니다. `--fast`는 빠른 묶음만, `--category 이름`은 그 분류만 돌립니다(macOS, Windows의 Git Bash).
 - 규모 측정(`FlowFieldScaleBenchmark`)은 `Tools > FlowField > Benchmark > Measure Scale`로 시작합니다. 결과는 `Library/FlowFieldBenchmarks/scale.json`과 Console에 남습니다. 어셈블리 전체를 실행하면 이 측정은 건너뜀(Ignored)으로 표시됩니다.
 
 분류마다의 세부는 TechnicalNotes의 [회귀 테스트](Docs/TechnicalNotes.md#회귀-테스트)에 있습니다.
@@ -334,7 +336,7 @@ _FlowField/
 
 1. `FlowFieldManager.Api.cs`: 공개 API가 Session으로 넘어가는 곳
 2. `FlowFieldSession.Pipeline.cs`: 빌드 시작, 단계, 게시
-3. `FlowFieldSurfaceBuilder.Build.cs`: Surface2D 빌드 단계와 Job
+3. `FlowFieldSurfaceBuilder.Build.cs`: Surface2D 빌드 단계 (Job은 `Jobs/FlowFieldSurfaceJobs.cs`)
 4. `FlowFieldSampleSafetyRule.cs`: `TrySample`의 안전 규칙
 5. `FlowFieldBuildScheduler.cs`: 프레임 예산
 
