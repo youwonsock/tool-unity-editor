@@ -12,8 +12,8 @@
 | 환경 | Unity 2023.2.20f1, C#, Burst Job (샘플 표시는 URP 16.0.6, UGUI) |
 | 예제 | `Samples/Scenes/FlowFieldSample.unity` (Surface2D, 물리 에이전트 1,000개), `FlowFieldVolume3DSample.unity` (Volume3D) |
 | 규모 | Surface2D 최대 10만 칸, Volume3D 최대 100만 칸(설정 검사가 넘는 격자를 거부). 더 넓은 공간은 [World 영역](Docs/TechnicalNotes.md#world-영역)으로 잇습니다 |
-| 테스트 | Editor 회귀 테스트 279개 (`Dev/Tests`)와 규모 측정 |
-| 문서 | 설정·API·실패 규칙과 구현 세부는 [TechnicalNotes.md](Docs/TechnicalNotes.md) |
+| 테스트 | Editor 회귀 테스트 305개 (`Dev/Tests`)와 규모 측정 |
+| 문서 | 설정·Bake·API·실패 규칙은 [Usage.md](Docs/Usage.md), 구현 세부는 [TechnicalNotes.md](Docs/TechnicalNotes.md) |
 | 라이선스 | [MIT](../../../LICENSE) |
 
 <p align="center">
@@ -30,7 +30,7 @@ Surface2D 에이전트 1,000개가 미로를 지나 위층 Goal로 갑니다. �
 | Surface2D 갱신 | 10만 칸에서 Goal·장애물 이동이 **5프레임(83 ms)** 뒤 반영(다른 실행에서는 9프레임까지), 가장 긴 프레임 2.1 ms. 단, 첫 빌드와 바닥 형상 변경은 **한 프레임 23~27 ms**로 예산을 넘음([한계](#한계)) | 60 fps, 프레임 예산 2 ms |
 | 성능 개선 | 측정으로 찾은 병목을 고쳐 Surface2D 10만 칸의 가장 긴 프레임 **93 ms → 23~27 ms**, 불확실 영역 64개일 때 조회 **37~73 µs → 2 µs 미만**, Modifier가 없을 때 Volume3D 100만 칸 메모리 **112 MB → 81 MB**. 결과는 비트 단위로 같음 | 같은 측정, 아래 [개선 전후](#개선-전후) |
 | 메모리 | Surface2D 칸당 약 190 B(10만 칸 18 MB), Volume3D 칸당 85 B(100만 칸 81 MB, Modifier가 있으면 칸당 32 B 더). 추가 Goal 하나는 칸당 55~175 B, Agent 유형 하나는 47~149 B 더 | 다음 빌드용 예비 배열 포함 |
-| 검증 | 회귀 테스트 279개 통과. 필드 해시, Bake 결과, Burst가 컴파일하기 전 관리 코드로 돈 Job도 같은 비트를 내는지 포함. 측정한 갱신 프레임에서 GC 0번 | Editor |
+| 검증 | 회귀 테스트 305개 통과. 필드 해시, Bake 결과, Burst가 컴파일하기 전 관리 코드로 돈 Job도 같은 비트를 내는지 포함. 측정한 갱신 프레임에서 GC 0번 | Editor |
 
 수치는 Apple M4 Pro, Unity Editor에서 2026-11-30에 쟀습니다. 조건과 전체 표는 아래 [성능](#성능)에 있습니다.
 
@@ -210,7 +210,7 @@ public sealed class FlowFieldReadmeMover : MonoBehaviour
 }
 ```
 
-`TrySample()`이 false면 초기화 전·Fault·결과 없음·격자 밖·잘못된 좌표이므로 멈춥니다([실패 규칙](Docs/TechnicalNotes.md#실패-규칙)). true여도 Goal 도착, 장애물, 안전 규칙 때문에 속도 배율이 0일 수 있습니다.
+`TrySample()`이 false면 초기화 전·Fault·결과 없음·격자 밖·잘못된 좌표이므로 멈춥니다([실패 규칙](Docs/Usage.md#실패-규칙)). true여도 Goal 도착, 장애물, 안전 규칙 때문에 속도 배율이 0일 수 있습니다.
 
 ## 사용법
 
@@ -240,7 +240,7 @@ public sealed class FlowFieldReadmeMover : MonoBehaviour
 | 다시 빌드와 수명 | `RequestRebuild()`(Fault 재시도 포함), `NotifyCellsDirty()`(바닥 형상 변경), `Release()` → `SetSpaceMode()` → `Init()` |
 | 빌드 예산 | `FlowFieldBuildSettings.BudgetMilliseconds` (기본 2 ms, 프로젝트 전체) |
 
-Manager 설정 항목, Bake 절차, API마다의 세부 동작, 상태마다 각 호출이 돌려주는 값과 예외 문구는 TechnicalNotes의 [사용 규칙](Docs/TechnicalNotes.md#사용-규칙)에 있습니다.
+Manager 설정 항목, Bake 절차, API마다의 세부 동작, 상태마다 각 호출이 돌려주는 값과 예외 문구는 [사용 규칙](Docs/Usage.md)에 있습니다.
 
 ### Bake
 
@@ -276,7 +276,7 @@ Manager 설정 항목, Bake 절차, API마다의 세부 동작, 상태마다 각
 
 ## 테스트
 
-`Window > General > Test Runner`의 EditMode에서 `Common.FlowField.Tests`를 실행합니다(279개, 약 25분). 시나리오가 샘플 씬을 열고 Play Mode에 직접 들어가므로, Enter Play Mode Options의 도메인·씬 다시 불러오기가 꺼져 있어야 합니다(이 프로젝트의 설정).
+`Window > General > Test Runner`의 EditMode에서 `Common.FlowField.Tests`를 실행합니다(305개, 약 25분). 시나리오가 샘플 씬을 열고 Play Mode에 직접 들어가므로, Enter Play Mode Options의 도메인·씬 다시 불러오기가 꺼져 있어야 합니다(이 프로젝트의 설정).
 
 | 분류 | 확인하는 것 |
 | --- | --- |
@@ -329,7 +329,7 @@ _FlowField/
     Editor/          Inspector, Bake, Scene View 표시        Common.FlowField.Editor
   Samples/           샘플 씬, 에이전트, UI                    Common.FlowField.Samples
   Dev/Tests/         회귀 테스트와 규모 측정                  Common.FlowField.Tests
-  Docs/              TechnicalNotes, PlantUML, 이미지
+  Docs/              Usage, TechnicalNotes, PlantUML, 이미지
 ```
 
 처음 읽는다면 다음 순서를 권합니다.
@@ -340,12 +340,13 @@ _FlowField/
 4. `FlowFieldSampleSafetyRule.cs`: `TrySample`의 안전 규칙
 5. `FlowFieldBuildScheduler.cs`: 프레임 예산
 
-코드 메시지(예외, 로그, Inspector 문구, XML·코드 주석, 샘플 화면 문구)는 모두 영어이고, README와 TechnicalNotes 본문은 한국어입니다.
+코드 메시지(예외, 로그, Inspector 문구, XML·코드 주석, 샘플 화면 문구)는 모두 영어이고, README, Usage, TechnicalNotes 본문은 한국어입니다.
 
 ## 측정 재현
 
-`Tools > FlowField > Benchmark > Measure Scale`을 실행합니다(약 2분).
+`Tools > FlowField > Benchmark > Measure Scale`을 실행합니다(약 3분).
 
+- Editor를 열지 않고 돌리려면 `FLOWFIELD_BENCHMARK=1 Tools/run-flowfield-tests.sh --category Benchmark`를 씁니다. 결과는 스냅샷 폴더의 `ToyProject/Library/FlowFieldBenchmarks/scale.json`에 남습니다.
 - 빈 씬으로 Play Mode에 들어가 네 규모의 씬을 만들어 재고 나옵니다.
 - 열린 씬을 닫으므로, 저장하지 않은 변경은 먼저 저장합니다.
 - 결과는 `Library/FlowFieldBenchmarks/scale.json`(규모마다 상황별 중앙값, 가장 긴 프레임의 GC 횟수와 할당량, 조회 비용, 메모리)과 Console에 남습니다.
