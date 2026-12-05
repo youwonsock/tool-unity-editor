@@ -134,7 +134,7 @@
 
 ## 검증
 
-- EditMode 테스트: `Tools/run-transformpath-tests.sh`. 테스트마다 알림 순서 큐를 새로 쓰고(`PathBoundaryIsolatedTest`), 끝날 때 열린 작업이나 전달되지 않은 알림이 남으면 실패합니다.
+- EditMode 테스트: `Tools/run-transformpath-tests.sh`(macOS, Windows의 Git Bash). `Tools/run-transformpath-tests.sh PathQueueTests`처럼 이름을 주면 맞는 테스트만 돌립니다. 테스트마다 알림 순서 큐를 새로 쓰고(`PathBoundaryIsolatedTest`), 끝날 때 열린 작업이나 전달되지 않은 알림이 남으면 실패합니다.
 - 작업 트리 대신 다른 커밋을 시험하려면 `UNITY_TREE`로 넘깁니다. 해시, 브랜치 이름, `HEAD` 모두 이 checkout 기준으로 풉니다.
 
 ## UML 갱신
