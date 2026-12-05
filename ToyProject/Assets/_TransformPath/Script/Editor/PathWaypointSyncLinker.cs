@@ -197,6 +197,16 @@ namespace Common.TransformPath.Editor
         {
         }
 
+        /// <summary>
+        /// One poll now, with the targets found again, instead of waiting for the Editor
+        /// update. The tests use it: hierarchy changes reach the monitor only between frames.
+        /// </summary>
+        internal static void SyncNow()
+        {
+            TARGETS.MarkDirty();
+            TARGETS.Update();
+        }
+
         // Without this the next update would read the restored positions as a
         // drag, sync the group to them and clear the redo stack.
         private static void HandleUndoRedo(PathTrackedTargets<PathWaypointSyncRegistry, TrackedRegistry> targets)

@@ -3,7 +3,6 @@ using System.Text.RegularExpressions;
 using Common.TransformPath.Editor;
 using NUnit.Framework;
 using UnityEditor;
-using UnityEditorInternal;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
