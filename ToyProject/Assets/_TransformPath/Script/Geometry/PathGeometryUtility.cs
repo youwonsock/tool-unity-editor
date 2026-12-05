@@ -47,6 +47,15 @@ namespace Common.TransformPath
             buffer.SegmentDistances.Clear();
             buffer.SplineControlPoints.Clear();
 
+            // Asked of the control points, not of the samples: on one spot the approximating
+            // spline still puts its samples a rounding error apart, and a hundred of those
+            // add up to a length that looks real.
+            if (!SpansMoreThanASpot(buffer.ControlPoints))
+            {
+                error = NO_LENGTH_ERROR;
+                return false;
+            }
+
             switch (curveType)
             {
                 case EPathCurveType.Linear:
@@ -82,15 +91,34 @@ namespace Common.TransformPath
             Vector3[] points = buffer.BuildPoints.ToArray();
             float[] cumulativeDistances = CalculateCumulativeDistances(points);
             float length = cumulativeDistances[cumulativeDistances.Length - 1];
-            if (!PathValueUtility.IsFinite(length) || length <= 0f)
+            if (!PathValueUtility.IsFinite(length) || length <= PathConstants.EPSILON)
             {
-                error = "Path control points must produce a measurable path length.";
+                error = NO_LENGTH_ERROR;
                 return false;
             }
 
             result = new PathPolyline(points, cumulativeDistances);
             error = null;
             return true;
+        }
+
+        private const string NO_LENGTH_ERROR = "Path control points must produce a measurable path length.";
+
+        // Fewer than two points is for the generators to refuse in their own words.
+        private static bool SpansMoreThanASpot(List<Vector3> controlPoints)
+        {
+            if (controlPoints.Count < PathConstants.MIN_PATH_POINTS)
+                return true;
+
+            Vector3 first = controlPoints[0];
+            for (int i = 1; i < controlPoints.Count; i++)
+            {
+                Vector3 offset = controlPoints[i] - first;
+                // A point that is not finite is not on the spot; the length check reports it.
+                if (!(offset.sqrMagnitude <= PathConstants.EPSILON * PathConstants.EPSILON))
+                    return true;
+            }
+            return false;
         }
 
         public static float[] CalculateCumulativeDistances(Vector3[] pathPoints)

@@ -275,5 +275,65 @@ namespace Common.TransformPath.Tests
             Assert.IsFalse(line.enabled);
             Assert.IsFalse(drawer.IsInitialized);
         }
+
+        [Test]
+        public void HiddenLine_StaysHiddenWhenThePathChanges_AndShowsTheChangeWhenAskedAgain()
+        {
+            PathData path = Between(Vector3.zero, new Vector3(5f, 0f, 0f));
+            LineRenderer line = Draw(path);
+            PathDataLineRenderer drawer = line.GetComponent<PathDataLineRenderer>();
+
+            drawer.SetVisible(false);
+            Assert.IsFalse(line.enabled);
+            path.transform.GetChild(1).position = new Vector3(5f, 0f, 9f);
+            path.Rebuild();
+            Assert.IsFalse(line.enabled, "A path change must not bring a hidden line back.");
+
+            drawer.SetVisible(true);
+            Assert.IsTrue(line.enabled);
+            AssertPoint(new Vector3(5f, 0f, 9f), line.GetPosition(line.positionCount - 1));
+        }
+
+        [Test]
+        public void ReleasedLine_IsHidden_AndNoLongerFollowsThePath()
+        {
+            PathData path = Between(Vector3.zero, new Vector3(5f, 0f, 0f));
+            LineRenderer line = Draw(path);
+            PathDataLineRenderer drawer = line.GetComponent<PathDataLineRenderer>();
+
+            drawer.Release();
+            Assert.IsFalse(drawer.IsInitialized);
+            Assert.IsFalse(line.enabled);
+            path.transform.GetChild(1).position = new Vector3(5f, 0f, 9f);
+            path.Rebuild();
+            Assert.IsFalse(line.enabled);
+
+            // Init takes it up again.
+            drawer.Init();
+            drawer.Refresh();
+            Assert.IsTrue(line.enabled);
+            AssertPoint(new Vector3(5f, 0f, 9f), line.GetPosition(line.positionCount - 1));
+        }
+
+        [Test]
+        public void EnablingTheComponentAgain_AppliesShowOnEnable()
+        {
+            PathData path = Between(Vector3.zero, new Vector3(5f, 0f, 0f));
+            LineRenderer line = Draw(path);
+            PathDataLineRenderer drawer = line.GetComponent<PathDataLineRenderer>();
+            System.Reflection.MethodInfo onEnable = typeof(PathDataLineRenderer).GetMethod("OnEnable",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            drawer.SetVisible(false);
+
+            // What Unity calls when the component is enabled again in Play Mode; Edit Mode does not.
+            onEnable.Invoke(drawer, null);
+            Assert.IsTrue(line.enabled, "Show On Enable is set by default.");
+
+            var serialized = new UnityEditor.SerializedObject(drawer);
+            serialized.FindProperty("_showOnEnable").boolValue = false;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            onEnable.Invoke(drawer, null);
+            Assert.IsFalse(line.enabled);
+        }
     }
 }

@@ -136,19 +136,20 @@ namespace Common.TransformPath.Tests
         {
             PathData line = Line(10f, 2f);
             Transform lineEnd = line.transform.GetChild(1);
-            Measure("PathData Linear, 200 samples: Rebuild, geometry changed", () =>
+            // What a changed geometry has to make: the samples, their distances and the polyline.
+            Assert.LessOrEqual(Measure("PathData Linear, 200 samples: Rebuild, geometry changed", () =>
             {
                 lineEnd.position += Vector3.forward;
                 line.Rebuild();
-            });
+            }), 3 * REPEATS);
 
             PathData spline = Spline();
             Transform splineEnd = spline.transform.GetChild(4);
-            Measure("PathData Catmull-Rom, 500 samples: Rebuild, geometry changed", () =>
+            Assert.LessOrEqual(Measure("PathData Catmull-Rom, 500 samples: Rebuild, geometry changed", () =>
             {
                 splineEnd.position += Vector3.forward;
                 spline.Rebuild();
-            });
+            }), 3 * REPEATS);
 
             PathData first = Line(10f, 2f);
             PathData second = _scene.CreatePath(PathMovementSettings.Speed(2f), EPathCurveType.Linear,
@@ -156,18 +157,20 @@ namespace Common.TransformPath.Tests
             MultiPathData sequence = _scene.CreateSequence();
             sequence.SetSegments(new[] { new PathSegmentAuthoring(first), new PathSegmentAuthoring(second) });
             Transform secondEnd = second.transform.GetChild(1);
-            Measure("MultiPathData, 2 segments: one path's geometry changed (both rebuild)", () =>
+            // The path's three, the listener list read when it tells the sequence, the sequence's
+            // two arrays, and in Edit Mode the list of paths that never woke.
+            Assert.LessOrEqual(Measure("MultiPathData, 2 segments: one path's geometry changed (both rebuild)", () =>
             {
                 secondEnd.position += Vector3.forward;
                 second.Rebuild();
-            });
+            }), 9 * REPEATS);
 
             TestCircleShape shape = Circle();
-            Measure("Shape: Rebuild, geometry changed", () =>
+            Assert.AreEqual(0, Measure("Shape: Rebuild, geometry changed", () =>
             {
                 shape.transform.position += Vector3.forward;
                 shape.Rebuild();
-            });
+            }));
         }
 
         [Test]
@@ -179,12 +182,13 @@ namespace Common.TransformPath.Tests
             Assert.AreEqual(0, Measure("1 follower on a path: one frame", () => Frames(1)), "1 follower on a path: one frame");
 
             Transform end = path.transform.GetChild(1);
-            Measure("1 follower on a path that changes every frame: Rebuild and one frame", () =>
+            // The path's three and the follower's new route: the route, its segment and its starts.
+            Assert.LessOrEqual(Measure("1 follower on a path that changes every frame: Rebuild and one frame", () =>
             {
                 end.position += Vector3.forward;
                 path.Rebuild();
                 Frames(1);
-            });
+            }), 6 * REPEATS);
         }
 
         [Test]
