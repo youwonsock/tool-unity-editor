@@ -168,6 +168,16 @@ namespace Common.TransformPath
                 false);
         }
 
+        // A shape has no samples: the line is drawn in even steps of arc length.
+        private protected sealed override int WriteLinePoints(ref Vector3[] buffer, int sampledSteps)
+        {
+            int steps = Mathf.Max(1, sampledSteps);
+            EnsureLineCapacity(ref buffer, steps + 1);
+            for (int i = 0; i <= steps; i++)
+                buffer[i] = Evaluate(_length * i / steps);
+            return steps + 1;
+        }
+
         private bool TryEvaluateEnd(float distance, out string error)
         {
             Vector3 point;

@@ -247,6 +247,26 @@ namespace Common.TransformPath
         // The route never changes the array, and each build makes a new one.
         private protected override PathRoute CreateRoute() => PathRoute.FromProvider(this, _built, true);
 
+        // Each segment's samples end to end. A segment that starts where the one
+        // before it ended does not repeat that point.
+        private protected override int WriteLinePoints(ref Vector3[] buffer, int sampledSteps)
+        {
+            int capacity = 0;
+            for (int i = 0; i < _built.Length; i++)
+                capacity += ((PathData)_built[i].Sampler).SamplePoints.Length;
+            EnsureLineCapacity(ref buffer, capacity);
+
+            int count = 0;
+            for (int i = 0; i < _built.Length; i++)
+            {
+                Vector3[] points = ((PathData)_built[i].Sampler).SamplePoints;
+                int first = count > 0 && points[0] == buffer[count - 1] ? 1 : 0;
+                Array.Copy(points, first, buffer, count, points.Length - first);
+                count += points.Length - first;
+            }
+            return count;
+        }
+
         // What a sequence plays: each segment's path, its resolved movement and
         // its events. A path's own movement counts only through a segment that
         // takes it, so an Override segment keeps playing when it changes.

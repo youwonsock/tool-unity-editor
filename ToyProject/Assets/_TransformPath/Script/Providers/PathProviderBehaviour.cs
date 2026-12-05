@@ -80,6 +80,17 @@ namespace Common.TransformPath
 
         PathRuntimeEvent[] IPathProvider.WholeRouteEvents => WholeRouteEvents;
 
+        /// <summary>
+        /// Writes the points of a line along the whole path into the buffer, which
+        /// grows when it is too small, and returns how many it wrote. A path
+        /// without samples of its own is drawn in <paramref name="sampledSteps"/> steps.
+        /// </summary>
+        internal int CopyLinePoints(ref Vector3[] buffer, int sampledSteps)
+        {
+            ThrowIfNotReady();
+            return WriteLinePoints(ref buffer, sampledSteps);
+        }
+
         /// <summary>Builds once if nothing asked for a build yet, such as a sequence waking first.</summary>
         internal void EnsureBuilt()
         {
@@ -125,6 +136,15 @@ namespace Common.TransformPath
         private protected abstract void ClearBuild();
 
         private protected abstract PathRoute CreateRoute();
+
+        /// <summary>The points of <see cref="CopyLinePoints"/>, for a provider that is ready.</summary>
+        private protected abstract int WriteLinePoints(ref Vector3[] buffer, int sampledSteps);
+
+        private protected static void EnsureLineCapacity(ref Vector3[] buffer, int count)
+        {
+            if (buffer == null || buffer.Length < count)
+                buffer = new Vector3[count];
+        }
 
         /// <summary>The events of the whole path played as one segment.</summary>
         private protected abstract PathRuntimeEvent[] WholeRouteEvents { get; }

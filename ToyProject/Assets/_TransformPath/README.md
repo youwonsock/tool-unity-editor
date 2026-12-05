@@ -85,7 +85,7 @@ public sealed class TransformPathReadmeExample : MonoBehaviour
 | `PathFollower` | `IsMoving`, `CurrentProvider`, `MoveType`, `Speed`, `Duration`, `HasPendingEventEffects`(값 보간이나 지연 이벤트가 남았는지), `RotateToPathDirection`(지속 회전), `AlignRotationToPathDirection(axes)`(일회 정렬) |
 | `PathData` | `CurveType`, `SegmentCount`, `MovementSettings`, `SetPathPoints`, `SetControlPoints`, `CopyControlPoints`, `SamplePointCount`, `GetSamplePoint`, `AuthoringEventCount`, `GetAuthoringEvent`, `SortPathEventsByNormalizedTime`, `MaxEventNormalizedTime`, `ClampPathEventNormalizedTime` |
 | `MultiPathData` | `SegmentCount`, `GetSegmentPath`, `GetSegmentMovement`, `GetSegmentStartDistance`, `GetSegmentLength`, `SetSegments`, `AuthoringSegmentCount`, `GetAuthoringSegment` |
-| `PathDataLineRenderer` | `Init`, `Release`, `IsInitialized`, `Refresh`, `SetVisible`. `PathData`가 발행한 샘플을 LineRenderer로 그리고, 경로가 바뀌면 다시 그림. 꺼진 컴포넌트는 그리지 않음 |
+| `PathDataLineRenderer` | `Init`, `Release`, `IsInitialized`, `Refresh`, `SetVisible`. Provider(`PathData`, `MultiPathData`, `PathShapeProvider`)의 선을 LineRenderer로 그리고, 경로가 바뀌면 다시 그림. `PathData`는 발행한 샘플, `MultiPathData`는 구간의 샘플을 이어서, 모양은 **Shape Steps**(기본 128)칸으로 그림. 꺼진 컴포넌트는 그리지 않음 |
 | `PathShapeProvider` | `MovementSettings`. 하위 클래스가 `TryPrepare`, `Evaluate`를 구현 |
 | 공통 (`PathData`, `MultiPathData`, `PathShapeProvider`) | `IsReady`, `PathLength`, `Revision`, `PathChanged`, `Rebuild()`, `Sample(progress)` |
 - `SetControlPoints(positions)`는 Transform 목록 대신 월드 좌표로 경로를 만듭니다. 점이 2개 미만이거나 유한하지 않으면 아무것도 바꾸기 전에 예외를 던지고, 좌표는 직렬화하지 않으며, `SetPathPoints`를 부르면 Transform 목록으로 돌아갑니다. `CopyControlPoints`는 이 좌표를 먼저 돌려줍니다. 점이 없는 `PathData`는 Awake에서 빌드하지 않고 점을 받을 때 빌드합니다. 그런 구간 경로를 가진 `MultiPathData`도 Awake에서 오류를 내지 않고 기다렸다가, 그 경로가 점을 받아 빌드되면 함께 빌드합니다.

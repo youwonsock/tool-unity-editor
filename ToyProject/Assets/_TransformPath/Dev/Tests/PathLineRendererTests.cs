@@ -1,0 +1,186 @@
+using System.Text.RegularExpressions;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+
+namespace Common.TransformPath.Tests
+{
+    /// <summary>PathDataLineRenderer draws a path, a sequence or a shape, and draws it again when it changes.</summary>
+    public sealed class PathLineRendererTests : PathDriverTestBase
+    {
+        private const float TOLERANCE = 1e-4f;
+
+        private LineRenderer Draw(PathProviderBehaviour provider, int shapeSteps = 0)
+        {
+            var host = new GameObject("Line");
+            _objects.Add(host);
+            LineRenderer line = host.AddComponent<LineRenderer>();
+            PathDataLineRenderer drawer = host.AddComponent<PathDataLineRenderer>();
+            var serialized = new UnityEditor.SerializedObject(drawer);
+            serialized.FindProperty("_provider").objectReferenceValue = provider;
+            if (shapeSteps > 0)
+                serialized.FindProperty("_shapeSteps").intValue = shapeSteps;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            drawer.Init();
+            drawer.SetVisible(true);
+            return line;
+        }
+
+        private static void AssertPoint(Vector3 expected, Vector3 actual) =>
+            Assert.AreEqual(0f, Vector3.Distance(expected, actual), TOLERANCE, $"Expected {expected:F4}, was {actual:F4}.");
+
+        private PathData Between(Vector3 from, Vector3 to) =>
+            _scene.CreatePath(PathMovementSettings.Speed(1f), EPathCurveType.Linear, from, to);
+
+        private MultiPathData SequenceOf(params PathData[] paths)
+        {
+            MultiPathData sequence = _scene.CreateSequence();
+            var segments = new PathSegmentAuthoring[paths.Length];
+            for (int i = 0; i < paths.Length; i++)
+                segments[i] = new PathSegmentAuthoring(paths[i]);
+            sequence.SetSegments(segments);
+            return sequence;
+        }
+
+        private TestCircleShape Circle(float radius)
+        {
+            var host = new GameObject("Shape");
+            _objects.Add(host);
+            TestCircleShape shape = host.AddComponent<TestCircleShape>();
+            shape.Radius = radius;
+            shape.Rebuild();
+            return shape;
+        }
+
+        [Test]
+        public void Path_DrawsItsPublishedSamples()
+        {
+            PathData path = Between(new Vector3(1f, 0f, 0f), new Vector3(6f, 0f, 0f));
+
+            LineRenderer line = Draw(path);
+
+            Assert.IsTrue(line.enabled);
+            Assert.AreEqual(path.SamplePointCount, line.positionCount);
+            AssertPoint(new Vector3(1f, 0f, 0f), line.GetPosition(0));
+            AssertPoint(new Vector3(6f, 0f, 0f), line.GetPosition(line.positionCount - 1));
+        }
+
+        [Test]
+        public void Sequence_DrawsItsSegmentsEndToEnd_WithEachJointOnce()
+        {
+            PathData first = Between(Vector3.zero, new Vector3(10f, 0f, 0f));
+            PathData second = Between(new Vector3(10f, 0f, 0f), new Vector3(10f, 0f, 5f));
+            MultiPathData sequence = SequenceOf(first, second);
+
+            LineRenderer line = Draw(sequence);
+
+            Assert.IsTrue(line.enabled);
+            Assert.AreEqual(first.SamplePointCount + second.SamplePointCount - 1, line.positionCount);
+            AssertPoint(Vector3.zero, line.GetPosition(0));
+            AssertPoint(new Vector3(10f, 0f, 0f), line.GetPosition(first.SamplePointCount - 1));
+            AssertPoint(second.GetSamplePoint(1), line.GetPosition(first.SamplePointCount));
+            AssertPoint(new Vector3(10f, 0f, 5f), line.GetPosition(line.positionCount - 1));
+        }
+
+        [Test]
+        public void Sequence_WithAGapBetweenSegments_KeepsBothEnds()
+        {
+            PathData first = Between(Vector3.zero, new Vector3(10f, 0f, 0f));
+            PathData second = Between(new Vector3(12f, 0f, 0f), new Vector3(20f, 0f, 0f));
+            MultiPathData sequence = SequenceOf(first, second);
+
+            LineRenderer line = Draw(sequence);
+
+            Assert.AreEqual(first.SamplePointCount + second.SamplePointCount, line.positionCount);
+            AssertPoint(new Vector3(10f, 0f, 0f), line.GetPosition(first.SamplePointCount - 1));
+            AssertPoint(new Vector3(12f, 0f, 0f), line.GetPosition(first.SamplePointCount));
+        }
+
+        [Test]
+        public void Shape_IsDrawnInTheGivenSteps()
+        {
+            TestCircleShape shape = Circle(2f);
+
+            LineRenderer line = Draw(shape, shapeSteps: 16);
+
+            Assert.IsTrue(line.enabled);
+            Assert.AreEqual(17, line.positionCount);
+            AssertPoint(shape.Sample(0f), line.GetPosition(0));
+            AssertPoint(shape.Sample(0.25f), line.GetPosition(4));
+            AssertPoint(shape.Sample(1f), line.GetPosition(16));
+        }
+
+        [Test]
+        public void Shape_DefaultsTo128Steps()
+        {
+            LineRenderer line = Draw(Circle(2f));
+
+            Assert.AreEqual(129, line.positionCount);
+        }
+
+        [Test]
+        public void ChangedPath_IsDrawnAgain()
+        {
+            PathData path = Between(Vector3.zero, new Vector3(5f, 0f, 0f));
+            LineRenderer line = Draw(path);
+
+            path.transform.GetChild(1).position = new Vector3(5f, 0f, 7f);
+            path.Rebuild();
+
+            AssertPoint(new Vector3(5f, 0f, 7f), line.GetPosition(line.positionCount - 1));
+        }
+
+        [Test]
+        public void ChangedSegmentPath_DrawsTheSequenceAgain()
+        {
+            PathData first = Between(Vector3.zero, new Vector3(10f, 0f, 0f));
+            PathData second = Between(new Vector3(10f, 0f, 0f), new Vector3(10f, 0f, 5f));
+            LineRenderer line = Draw(SequenceOf(first, second));
+
+            second.transform.GetChild(1).position = new Vector3(10f, 3f, 5f);
+            second.Rebuild();
+
+            AssertPoint(new Vector3(10f, 3f, 5f), line.GetPosition(line.positionCount - 1));
+        }
+
+        [Test]
+        public void ShrunkPath_DrawsOnlyItsOwnPoints()
+        {
+            PathData path = Between(Vector3.zero, new Vector3(5f, 0f, 0f));
+            LineRenderer line = Draw(path);
+            int before = line.positionCount;
+
+            // Fewer samples than the buffer the last draw left behind.
+            path.SegmentCount = 20;
+
+            Assert.Less(line.positionCount, before);
+            Assert.AreEqual(path.SamplePointCount, line.positionCount);
+            AssertPoint(new Vector3(5f, 0f, 0f), line.GetPosition(line.positionCount - 1));
+        }
+
+        [Test]
+        public void ShapeThatThrowsBetweenItsEnds_HidesTheLineAndReportsOnce()
+        {
+            TestCircleShape shape = Circle(2f);
+            LineRenderer line = Draw(shape, shapeSteps: 16);
+            Assert.IsTrue(line.enabled);
+            float length = shape.PathLength;
+
+            shape.BreakBetween = new Vector2(0.4f * length, 0.6f * length);
+            shape.transform.position += Vector3.right;
+            LogAssert.Expect(LogType.Error, new Regex("cannot draw its path: The test broke this shape"));
+            shape.Rebuild();
+            Assert.IsFalse(line.enabled);
+            shape.transform.position += Vector3.right;
+            shape.Rebuild();
+            LogAssert.NoUnexpectedReceived();
+
+            shape.BreakBetween = new Vector2(-1f, -1f);
+            shape.transform.position += Vector3.right;
+            shape.Rebuild();
+
+            Assert.IsTrue(line.enabled);
+            AssertPoint(shape.Sample(0f), line.GetPosition(0));
+        }
+    }
+}

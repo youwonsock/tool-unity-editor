@@ -1,11 +1,15 @@
+using System;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 namespace Common.TransformPath
 {
     /// <summary>
-    /// Draws the samples a <see cref="PathData"/> published with a LineRenderer at
-    /// runtime, and redraws whenever the path publishes a change. It never builds
-    /// the path: after moving control points, call <see cref="PathProviderBehaviour.Rebuild"/>.
+    /// Draws a path with a LineRenderer at runtime, and redraws whenever the path
+    /// publishes a change: the samples a <see cref="PathData"/> published, the
+    /// segments of a <see cref="MultiPathData"/> end to end, or a
+    /// <see cref="PathShapeProvider"/> in even steps. It never builds the path:
+    /// after moving control points, call <see cref="PathProviderBehaviour.Rebuild"/>.
     /// </summary>
     [DefaultExecutionOrder(100)]
     [RequireComponent(typeof(LineRenderer))]
@@ -14,6 +18,7 @@ namespace Common.TransformPath
         #region Constants
 
         private const float DEFAULT_LINE_WIDTH = 0.05f;
+        private const int DEFAULT_SHAPE_STEPS = 128;
 
         #endregion
 
@@ -21,13 +26,17 @@ namespace Common.TransformPath
         #region Member Variables
 
         [Header("References")]
-        [SerializeField] private PathData _pathData = null;
+        [Tooltip("A PathData, MultiPathData or PathShapeProvider.")]
+        [FormerlySerializedAs("_pathData")]
+        [SerializeField] private PathProviderBehaviour _provider = null;
 
         [Header("Line Settings")]
         [SerializeField] private float _lineWidth = DEFAULT_LINE_WIDTH;
         [Tooltip("An Unlit or Particle material for URP lines. Leave empty to apply only the color.")]
         [SerializeField] private Material _lineMaterial = null;
         [SerializeField] private Color _lineColor = Color.cyan;
+        [Tooltip("Steps a PathShapeProvider is drawn in. A PathData or MultiPathData draws its own samples.")]
+        [SerializeField, Min(1)] private int _shapeSteps = DEFAULT_SHAPE_STEPS;
 
         [Header("Visibility")]
         [Tooltip("Shows the line each time the component is enabled. SetVisible changes it until then.")]
@@ -39,13 +48,16 @@ namespace Common.TransformPath
         private bool _isInitialized;
         // Awake, Refresh and SetVisible all try Init; a missing reference is reported once.
         private PathConfigurationErrorReporter _errors;
+        // A shape that throws between its ends is reported once, until it draws again.
+        private PathConfigurationErrorReporter _drawErrors;
+        private Vector3[] _points;
 
         #endregion
 
 
         #region Properties
 
-        /// <summary>Whether <see cref="Init"/> found its LineRenderer and PathData.</summary>
+        /// <summary>Whether <see cref="Init"/> found its LineRenderer and its path.</summary>
         public bool IsInitialized => _isInitialized;
 
         #endregion
@@ -59,9 +71,9 @@ namespace Common.TransformPath
                 return;
             if (_lineRenderer == null)
                 TryGetComponent(out _lineRenderer);
-            if (_lineRenderer == null || _pathData == null)
+            if (_lineRenderer == null || _provider == null)
             {
-                _errors.Report(this, "PathDataLineRenderer requires LineRenderer and PathData references.");
+                _errors.Report(this, "PathDataLineRenderer requires a LineRenderer and a path to draw.");
                 return;
             }
             _errors.Reset();
@@ -69,15 +81,15 @@ namespace Common.TransformPath
             _isInitialized = true;
             if (isActiveAndEnabled)
             {
-                _pathData.PathChanged -= HandlePathChanged;
-                _pathData.PathChanged += HandlePathChanged;
+                _provider.PathChanged -= HandlePathChanged;
+                _provider.PathChanged += HandlePathChanged;
             }
         }
 
         public void Release()
         {
-            if (_pathData != null)
-                _pathData.PathChanged -= HandlePathChanged;
+            if (_provider != null)
+                _provider.PathChanged -= HandlePathChanged;
             _isInitialized = false;
             _hasValidPath = false;
             SetLineRendererEnabled(false);
@@ -96,16 +108,16 @@ namespace Common.TransformPath
         {
             if (!_isInitialized)
                 return;
-            _pathData.PathChanged -= HandlePathChanged;
-            _pathData.PathChanged += HandlePathChanged;
+            _provider.PathChanged -= HandlePathChanged;
+            _provider.PathChanged += HandlePathChanged;
             _visible = _showOnEnable;
             Refresh();
         }
 
         private void OnDisable()
         {
-            if (_pathData != null)
-                _pathData.PathChanged -= HandlePathChanged;
+            if (_provider != null)
+                _provider.PathChanged -= HandlePathChanged;
             SetLineRendererEnabled(false);
         }
 
@@ -120,31 +132,13 @@ namespace Common.TransformPath
         #region Public Methods
 
         /// <summary>
-        /// Copies the path's current samples into the LineRenderer. Hides the line while the path is not ready.
+        /// Copies the path's current points into the LineRenderer. Hides the line while the path is not ready.
         /// </summary>
         public void Refresh()
         {
             if (!_isInitialized)
                 Init();
-            if (_pathData == null || !_pathData.IsReady)
-            {
-                _hasValidPath = false;
-                ApplyVisibility();
-                return;
-            }
-
-            int samplePointCount = _pathData.SamplePointCount;
-            if (samplePointCount < PathConstants.MIN_PATH_POINTS)
-            {
-                _hasValidPath = false;
-                ApplyVisibility();
-                return;
-            }
-
-            _hasValidPath = true;
-            Vector3[] points = _pathData.SamplePoints;
-            _lineRenderer.positionCount = points.Length;
-            _lineRenderer.SetPositions(points);
+            _hasValidPath = _isInitialized && _provider != null && _provider.IsReady && TryCopyPoints();
             ApplyVisibility();
         }
 
@@ -173,6 +167,28 @@ namespace Common.TransformPath
         #region Private Methods
 
         private void HandlePathChanged() => Refresh();
+
+        // The buffer only grows; the LineRenderer reads the first positionCount points of it.
+        private bool TryCopyPoints()
+        {
+            int count;
+            try
+            {
+                count = _provider.CopyLinePoints(ref _points, _shapeSteps);
+            }
+            catch (Exception exception)
+            {
+                // A shape may throw between its ends, which its build does not check.
+                _drawErrors.Report(this, $"PathDataLineRenderer '{name}' cannot draw its path: {exception.Message}");
+                return false;
+            }
+            _drawErrors.Reset();
+            if (count < PathConstants.MIN_PATH_POINTS)
+                return false;
+            _lineRenderer.positionCount = count;
+            _lineRenderer.SetPositions(_points);
+            return true;
+        }
 
         private void ConfigureLineRenderer()
         {

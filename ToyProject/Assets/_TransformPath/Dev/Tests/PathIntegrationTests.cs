@@ -551,7 +551,7 @@ namespace Common.TransformPath.Tests
             LineRenderer line = host.AddComponent<LineRenderer>();
             PathDataLineRenderer drawer = host.AddComponent<PathDataLineRenderer>();
             var serialized = new UnityEditor.SerializedObject(drawer);
-            serialized.FindProperty("_pathData").objectReferenceValue = path;
+            serialized.FindProperty("_provider").objectReferenceValue = path;
             serialized.ApplyModifiedPropertiesWithoutUndo();
             drawer.Init();
             drawer.SetVisible(true);
@@ -1637,7 +1637,7 @@ namespace Common.TransformPath.Tests
             host.AddComponent<LineRenderer>();
             PathDataLineRenderer drawer = host.AddComponent<PathDataLineRenderer>();
 
-            LogAssert.Expect(LogType.Error, new Regex("requires LineRenderer and PathData"));
+            LogAssert.Expect(LogType.Error, new Regex("requires a LineRenderer and a path to draw"));
             // What its Awake does in Play Mode, then a caller showing it.
             drawer.Init();
             drawer.Refresh();

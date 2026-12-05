@@ -316,6 +316,15 @@ namespace Common.TransformPath
                 false);
         }
 
+        // The published samples: the line a follower moves along.
+        private protected override int WriteLinePoints(ref Vector3[] buffer, int sampledSteps)
+        {
+            Vector3[] points = _polyline.Points;
+            EnsureLineCapacity(ref buffer, points.Length);
+            Array.Copy(points, buffer, points.Length);
+            return points.Length;
+        }
+
         private bool TryBuildEvents(out PathRuntimeEvent[] events, out string error)
         {
             events = Array.Empty<PathRuntimeEvent>();
