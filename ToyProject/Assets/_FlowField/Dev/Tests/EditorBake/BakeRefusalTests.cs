@@ -73,6 +73,31 @@ namespace Common.FlowField.Tests
             Assert.That(FlowFieldBakeTestSupport.Assigned(manager) == null, Is.True, "The refused bake must assign no asset.");
         }
 
+        // Cancel Bake, which the progress window's Cancel also runs, stops the
+        // bake in progress and drops the queued one: neither writes an asset.
+        [UnityTest, Timeout(600000)]
+        public IEnumerator CancelStopsTheQueuedBakesToo()
+        {
+            FlowFieldManager first = FlowFieldBakeTestSupport.OpenBakeCopy(FlowFieldPlayScene.SampleScene);
+            FlowFieldManager second = Object.Instantiate(first.gameObject).GetComponent<FlowFieldManager>();
+            second.name = first.name + " Copy";
+            Assert.That(EditorSceneManager.SaveScene(first.gameObject.scene), Is.True, "Could not save the scene copy.");
+
+            FlowFieldBakeEditor.ScheduleBake(first);
+            FlowFieldBakeEditor.ScheduleBake(second);
+            Assert.That(FlowFieldBakeEditor.IsBaking, Is.True);
+            FlowFieldBakeEditor.CancelBake();
+            Assert.That(FlowFieldBakeEditor.IsBaking, Is.False, "Cancel must stop the queue.");
+            // Whatever a cancelled bake left pending runs out without starting the next one.
+            yield return FlowFieldBakeTestSupport.WaitForBake();
+            for (int frame = 0; frame < 5; frame++)
+                yield return null;
+
+            Assert.That(FlowFieldBakeEditor.IsBaking, Is.False, "A queued bake started after the cancel.");
+            Assert.That(FlowFieldBakeTestSupport.Assigned(first) == null, Is.True, "The cancelled bake assigned an asset.");
+            Assert.That(FlowFieldBakeTestSupport.Assigned(second) == null, Is.True, "The queued bake assigned an asset.");
+        }
+
         private static IEnumerator RotatedManagerKeepsTheAsset(string scene)
         {
             FlowFieldManager manager = FlowFieldBakeTestSupport.OpenBakeCopy(scene);

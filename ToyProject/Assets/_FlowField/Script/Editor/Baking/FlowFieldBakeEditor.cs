@@ -97,7 +97,7 @@ namespace Common.FlowField.Editor
             }
             if (_isBaking)
             {
-                // latest-wins for a repeated request of the same Manager
+                // A Manager already waiting in the queue is not queued twice.
                 int instanceId = manager.GetInstanceID();
                 if (!BakeQueue.Contains(instanceId))
                     BakeQueue.Enqueue(instanceId);
@@ -361,8 +361,10 @@ namespace Common.FlowField.Editor
                 }
                 catch (OperationCanceledException)
                 {
+                    // Cancel in the progress window means what the Inspector's
+                    // Cancel Bake means: this bake and every queued one stop.
                     Debug.Log($"[FlowField] {_name}: cancelled.");
-                    Stop();
+                    CancelBake();
                 }
                 catch (Exception exception)
                 {
