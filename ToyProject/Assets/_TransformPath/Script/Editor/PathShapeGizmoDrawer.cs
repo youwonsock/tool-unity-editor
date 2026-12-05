@@ -24,7 +24,8 @@ namespace Common.TransformPath.Editor
             if (Event.current != null && Event.current.type != EventType.Repaint)
                 return;
             // Edit Mode shows the current settings; Play Mode shows what playback uses.
-            if (!Application.isPlaying)
+            // Not while Play Mode starts: the build would outlive PathPlayModeBuildReset.
+            if (!EditorApplication.isPlayingOrWillChangePlaymode)
                 shape.Rebuild();
             if (!shape.IsReady)
                 return;

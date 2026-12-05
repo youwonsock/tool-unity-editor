@@ -91,6 +91,22 @@ namespace Common.TransformPath
         internal bool WasBuildRequested => _buildRequested;
 
         /// <summary>
+        /// Forgets every build, as a domain reload does. The Editor calls it when Play
+        /// Mode starts: with scene reload off Unity keeps these fields, so a build made
+        /// in Edit Mode (a gizmo, a Rebuild button) and the error it reported would pass
+        /// for Play Mode's own. The revisions keep rising from where they were, and no
+        /// listener is told: nothing plays in Edit Mode.
+        /// </summary>
+        internal void ResetBuildState()
+        {
+            _wasReady = false;
+            _buildRequested = false;
+            _route = null;
+            _errors.Reset();
+            ClearBuild();
+        }
+
+        /// <summary>
         /// Whether it still waits for points it gets at runtime, so a build now would
         /// only fail and log. It builds once they arrive.
         /// </summary>
@@ -104,6 +120,9 @@ namespace Common.TransformPath
 
         /// <summary>Makes the last publication unavailable for playback until the next good build.</summary>
         private protected abstract void MarkFailed();
+
+        /// <summary>Drops what the subclass keeps of its builds, back to the state of a component that never built.</summary>
+        private protected abstract void ClearBuild();
 
         private protected abstract PathRoute CreateRoute();
 

@@ -231,6 +231,16 @@ namespace Common.TransformPath
 
         private protected override void MarkFailed() => _failed = true;
 
+        private protected override void ClearBuild()
+        {
+            Unsubscribe();
+            _built = null;
+            _childRevisions = null;
+            _pathLength = 0f;
+            _failed = false;
+            _unwatched = Array.Empty<PathData>();
+        }
+
         // A sequence plays its paths' events per segment; as one whole route it has none.
         private protected override PathRuntimeEvent[] WholeRouteEvents => Array.Empty<PathRuntimeEvent>();
 

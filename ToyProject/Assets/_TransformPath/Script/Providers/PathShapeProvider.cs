@@ -148,6 +148,15 @@ namespace Common.TransformPath
             _geometryUnpublished = true;
         }
 
+        private protected sealed override void ClearBuild()
+        {
+            _length = 0f;
+            _movement = default(PathMovementSettings);
+            _built = false;
+            _failed = false;
+            _geometryUnpublished = false;
+        }
+
         // A shape has no events of its own.
         private protected sealed override PathRuntimeEvent[] WholeRouteEvents => Array.Empty<PathRuntimeEvent>();
 
