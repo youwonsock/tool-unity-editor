@@ -102,7 +102,8 @@ namespace Common.TransformPath
         #region Commands
 
         /// <summary>
-        /// Starts a playback from the start of the route. Throws before anything
+        /// Starts a playback from the start of the route, or from the request's
+        /// <see cref="PathPlaybackRequest.StartingAt"/> position. Throws before anything
         /// changes when the request is invalid or the follower is disabled, since
         /// a disabled follower would never move.
         /// </summary>

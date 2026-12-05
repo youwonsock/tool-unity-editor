@@ -67,6 +67,8 @@ public sealed class TransformPathReadmeExample : MonoBehaviour
 | `PathPlaybackRequest.Shape(shape, loop)` | 모양의 설정 |
 | `PathPlaybackRequest.Aggregate(provider, settings, loop)` | 지정한 설정으로 Provider 전체를 한 경로처럼. `PathData`의 이벤트는 실행하고 `MultiPathData`와 모양은 이벤트 없이 |
 
+어느 요청이든 `.StartingAt(0..1)`을 붙이면 처음이 아니라 전체 진행률의 그 위치에서 시작합니다(예: `PathPlaybackRequest.Single(path).StartingAt(0.3f)`). `Play` 뒤에 `Seek`한 것과 같되 한 번의 시작이라, 그 위치와 그 이전의 이벤트는 건너뛰고 Loop의 다음 바퀴는 0에서 시작합니다. 유한하지 않은 값은 `ArgumentOutOfRangeException`입니다.
+
 | 명령 | 조건 |
 | --- | --- |
 | `Play`, `Stop`, `Pause`, `Resume` | `Play`는 준비된 Provider와 켜진 Follower가 필요(꺼진 Follower는 움직이지 않으므로 던짐). `Pause`로 멈춘 재생은 `Resume`으로만 재개(이벤트의 Resume은 이벤트가 멈춘 재생만 깨움) |

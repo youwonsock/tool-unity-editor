@@ -52,25 +52,30 @@ namespace Common.TransformPath.Samples
             held?.ReleaseHold();
         }
 
-        /// <summary>Starts every idle member, then spreads the moving ones out from the start.</summary>
+        /// <summary>
+        /// Spreads the members out from the start, the last one at 0: an idle member
+        /// starts at its place, one already moving is moved to it.
+        /// </summary>
         public void Start()
         {
+            // A path that is not built yet has no length to space them by; they start together.
+            bool ready = Path != null && Path.IsReady;
+            float normalizedGap = ready
+                ? Mathf.Clamp((Manager.DefaultSpacing * 1.5f) / Path.PathLength, 0.01f, 0.3f)
+                : 0f;
             for (int i = 0; i < _members.Length; i++)
             {
                 PathQueueMember member = _members[i];
-                if (member == null || !member.isActiveAndEnabled || member.Follower.IsMoving)
+                if (member == null)
                     continue;
-                member.StartQueuedPlayback(PathPlaybackRequest.Sequence(Path, loop: false));
-            }
-
-            if (Path == null || !Path.IsReady)
-                return;
-            float normalizedGap = Mathf.Clamp((Manager.DefaultSpacing * 1.5f) / Path.PathLength, 0.01f, 0.3f);
-            for (int i = 0; i < _members.Length; i++)
-            {
-                PathQueueMember member = _members[i];
-                if (member != null && member.Follower.IsMoving)
-                    member.Follower.Seek(Mathf.Clamp01((_members.Length - 1 - i) * normalizedGap));
+                float place = Mathf.Clamp01((_members.Length - 1 - i) * normalizedGap);
+                if (member.Follower.IsMoving)
+                {
+                    if (ready)
+                        member.Follower.Seek(place);
+                }
+                else if (member.isActiveAndEnabled)
+                    member.StartQueuedPlayback(PathPlaybackRequest.Sequence(Path, loop: false).StartingAt(place));
             }
         }
 

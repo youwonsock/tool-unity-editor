@@ -1,11 +1,13 @@
 using System;
+using UnityEngine;
 
 namespace Common.TransformPath
 {
     /// <summary>
     /// What to play: one path with its own movement, a sequence with each
     /// segment's movement, a shape with its own movement, or any provider as a
-    /// whole with given settings.
+    /// whole with given settings. <see cref="StartingAt"/> starts it part of the
+    /// way along instead of at the start.
     /// </summary>
     public readonly struct PathPlaybackRequest
     {
@@ -21,13 +23,31 @@ namespace Common.TransformPath
 
         public PathProviderBehaviour Provider { get; }
         public bool Loop { get; }
+        /// <summary>Where along the whole route the playback starts, 0..1. 0 unless <see cref="StartingAt"/> set it.</summary>
+        public float StartProgress { get; }
 
-        private PathPlaybackRequest(EKind kind, PathProviderBehaviour provider, PathMovementSettings movement, bool loop)
+        private PathPlaybackRequest(EKind kind, PathProviderBehaviour provider, PathMovementSettings movement, bool loop,
+            float startProgress = 0f)
         {
             _kind = kind;
             Provider = provider;
             _movement = movement;
             Loop = loop;
+            StartProgress = startProgress;
+        }
+
+        /// <summary>
+        /// The same request, starting at a progress of 0..1 along the whole route:
+        /// what Play followed by Seek gives, as one start. Events at and before the
+        /// position are skipped, and a segment entered this way takes its movement
+        /// as a Seek into it would. A looping playback starts its later laps at 0.
+        /// The progress is clamped to 0..1; one that is not finite throws
+        /// <see cref="ArgumentOutOfRangeException"/>.
+        /// </summary>
+        public PathPlaybackRequest StartingAt(float progress)
+        {
+            PathValueUtility.ThrowIfNotFinite(progress, nameof(progress));
+            return new PathPlaybackRequest(_kind, Provider, _movement, Loop, Mathf.Clamp01(progress));
         }
 
         public static PathPlaybackRequest Single(PathData path, bool loop = false) => Own(path, loop);
