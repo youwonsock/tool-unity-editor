@@ -40,6 +40,11 @@ namespace Common.TransformPath
             }
         }
 
+        /// <summary>
+        /// How many segments the built sequence plays; it throws until the sequence is ready.
+        /// The authored list is <see cref="AuthoringSegmentCount"/>. Not the sampling steps
+        /// that <see cref="PathData.SegmentCount"/> sets.
+        /// </summary>
         public int SegmentCount
         {
             get

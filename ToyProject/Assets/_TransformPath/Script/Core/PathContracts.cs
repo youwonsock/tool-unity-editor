@@ -66,7 +66,6 @@ namespace Common.TransformPath
         int Revision { get; }
         int DefinitionRevision { get; }
         float PathLength { get; }
-        event Action PathChanged;
 
         /// <summary>The point at a progress of 0..1 along the path's length.</summary>
         Vector3 Sample(float progress);

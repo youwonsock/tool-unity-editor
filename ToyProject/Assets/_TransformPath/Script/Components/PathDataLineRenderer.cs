@@ -48,6 +48,31 @@ namespace Common.TransformPath
         /// <summary>Whether <see cref="Init"/> found its LineRenderer and its path.</summary>
         public bool IsInitialized => _isInitialized;
 
+        /// <summary>
+        /// The path this component draws. Setting it draws the new path and follows its
+        /// changes; null hides the line. A component added in code gets its path here:
+        /// one added to an active object reports a missing path only at its Start.
+        /// </summary>
+        public PathProviderBehaviour Provider
+        {
+            get => _provider;
+            set
+            {
+                if (ReferenceEquals(_provider, value))
+                    return;
+                if (_provider != null)
+                    _provider.PathChanged -= HandlePathChanged;
+                _provider = value;
+                // Init takes the new path: it subscribes when this component is enabled.
+                _isInitialized = false;
+                _hasValidPath = false;
+                if (value == null)
+                    ApplyVisibility();
+                else
+                    Refresh();
+            }
+        }
+
         public void Init()
         {
             if (_isInitialized)
@@ -81,7 +106,17 @@ namespace Common.TransformPath
         private void Awake()
         {
             TryGetComponent(out _lineRenderer);
-            if (!Application.isPlaying)
+            // Without a path yet, code that just added this component may be about to set
+            // Provider. Start reports the path that is still missing then.
+            if (!Application.isPlaying || _provider == null)
+                return;
+            Init();
+            Refresh();
+        }
+
+        private void Start()
+        {
+            if (_isInitialized)
                 return;
             Init();
             Refresh();

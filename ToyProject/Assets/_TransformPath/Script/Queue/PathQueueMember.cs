@@ -3,11 +3,16 @@ using UnityEngine;
 
 namespace Common.TransformPath
 {
+    /// <summary>
+    /// Why a member left its queue. <see cref="PathQueueMember.QueueInvalidated"/> reports
+    /// only <see cref="ProviderInvalid"/> and <see cref="ManagerReleased"/>: a playback that
+    /// stopped or completed says so itself, through the follower's StateChanged and Completed.
+    /// </summary>
     public enum EPathQueueLeaveReason
     {
-        /// <summary>The follower's playback was stopped.</summary>
+        /// <summary>The follower's playback was stopped. Never reported through QueueInvalidated.</summary>
         Stopped,
-        /// <summary>The follower reached the end of the route.</summary>
+        /// <summary>The follower reached the end of the route. Never reported through QueueInvalidated.</summary>
         Completed,
         /// <summary>The route is not ready, or the follower plays another route.</summary>
         ProviderInvalid,

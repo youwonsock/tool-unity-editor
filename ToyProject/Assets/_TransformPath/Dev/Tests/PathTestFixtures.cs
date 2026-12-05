@@ -14,7 +14,6 @@ namespace Common.TransformPath.Tests
         public int Revision { get; set; } = 1;
         public int DefinitionRevision { get; set; } = 1;
         public float PathLength { get; set; }
-        public event Action PathChanged;
 
         public Vector3 Sample(float progress) => Vector3.right * (Mathf.Clamp01(progress) * PathLength);
 
@@ -23,8 +22,6 @@ namespace Common.TransformPath.Tests
             new[] { new PathRoute.Segment(this, 0f, PathLength, PathMovementSettings.Speed(1f), false, null) }, false);
 
         public PathRuntimeEvent[] WholeRouteEvents => Array.Empty<PathRuntimeEvent>();
-
-        public void Raise() => PathChanged?.Invoke();
     }
 
     /// <summary>Creates path objects in the Editor scene and destroys them after the test.</summary>

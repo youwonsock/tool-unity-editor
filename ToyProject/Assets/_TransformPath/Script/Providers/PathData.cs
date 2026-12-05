@@ -71,6 +71,11 @@ namespace Common.TransformPath
             }
         }
 
+        /// <summary>
+        /// How many steps the curve is sampled in (at least two); the authored value, readable
+        /// before a build. Not the number of sample points, which is <see cref="SamplePointCount"/>,
+        /// and not what <see cref="MultiPathData.SegmentCount"/> counts.
+        /// </summary>
         public int SegmentCount
         {
             get => _segmentCount;

@@ -243,5 +243,37 @@ namespace Common.TransformPath.Tests
             Assert.AreEqual(steps + 1, line.positionCount);
             Assert.AreEqual(length, line.GetPosition(steps).x);
         }
+
+        [Test]
+        public void ProviderSetInCode_DrawsIt_AndFollowsOnlyTheNewPath()
+        {
+            PathData first = Between(Vector3.zero, new Vector3(5f, 0f, 0f));
+            PathData second = Between(new Vector3(0f, 0f, 3f), new Vector3(9f, 0f, 3f));
+            var host = new GameObject("Line");
+            _objects.Add(host);
+            LineRenderer line = host.AddComponent<LineRenderer>();
+            PathDataLineRenderer drawer = host.AddComponent<PathDataLineRenderer>();
+            Assert.IsNull(drawer.Provider);
+            Assert.IsFalse(drawer.IsInitialized);
+
+            drawer.Provider = first;
+
+            Assert.IsTrue(drawer.IsInitialized);
+            Assert.IsTrue(line.enabled);
+            AssertPoint(new Vector3(5f, 0f, 0f), line.GetPosition(line.positionCount - 1));
+
+            drawer.Provider = second;
+            AssertPoint(new Vector3(9f, 0f, 3f), line.GetPosition(line.positionCount - 1));
+            first.transform.GetChild(1).position = new Vector3(50f, 0f, 0f);
+            first.Rebuild();
+            AssertPoint(new Vector3(9f, 0f, 3f), line.GetPosition(line.positionCount - 1));
+            second.transform.GetChild(1).position = new Vector3(9f, 0f, 8f);
+            second.Rebuild();
+            AssertPoint(new Vector3(9f, 0f, 8f), line.GetPosition(line.positionCount - 1));
+
+            drawer.Provider = null;
+            Assert.IsFalse(line.enabled);
+            Assert.IsFalse(drawer.IsInitialized);
+        }
     }
 }

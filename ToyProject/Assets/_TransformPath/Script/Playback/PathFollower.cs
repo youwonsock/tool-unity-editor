@@ -50,8 +50,11 @@ namespace Common.TransformPath
         /// <summary>Progress within the current segment, 0..1. Equals Progress outside a sequence.</summary>
         public float SegmentProgress => Playback.SegmentProgress;
         public int SegmentIndex => Playback.SegmentIndex;
+        /// <summary>How the current segment moves: by Speed or by Duration.</summary>
         public EPathMoveType MoveType => Playback.MoveType;
+        /// <summary>The current Speed. It means something only while <see cref="MoveType"/> is SpeedBased; otherwise it is a leftover value.</summary>
         public float Speed => Playback.Speed;
+        /// <summary>The current Duration. It means something only while <see cref="MoveType"/> is TimeBased; otherwise it is a leftover value.</summary>
         public float Duration => Playback.Duration;
         /// <summary>Whether a value blend or a delayed event that path events started is still waiting.</summary>
         public bool HasPendingEventEffects => Playback.HasPendingEffects;
