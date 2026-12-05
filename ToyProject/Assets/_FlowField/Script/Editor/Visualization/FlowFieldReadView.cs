@@ -154,7 +154,10 @@ namespace Common.FlowField.Editor
 
         /// <summary>
         /// A view of a published Volume3D field, for this repaint only. The
-        /// Manager's Revision tells one publication from the next.
+        /// Manager's Revision tells one publication from the next. Its source
+        /// carries the bake's content generation the request was made with,
+        /// not the asset's generation now: an asset edited or imported again
+        /// since then is another source, and the display says so.
         /// </summary>
         internal static FlowFieldReadView FromVolumeField(FlowFieldField<FlowFieldVolumeRequest> field, long resultId)
             => CreateVolume(
@@ -164,6 +167,7 @@ namespace Common.FlowField.Editor
                     field.Request.BakeMode,
                     field.Request.BakeData,
                     field.Request.BakeRevision,
+                    field.Request.BakeContentGeneration,
                     resultId),
                 field.Agent.Blocked,
                 field.Goal.FinalDirections,
