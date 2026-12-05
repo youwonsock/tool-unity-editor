@@ -50,7 +50,7 @@ Inspector는 그룹마다 제목을 달고, 지금 Space Mode가 읽지 않는 �
 
 `StaticBaked`와 `BakedBase`는 Editor에서 미리 계산한 Bake Asset을 읽습니다. `StaticBaked`는 Physics와 BFS 없이 필드 전체를 로드하고, `BakedBase`는 바닥과 장애물 막힘만 가져와 Goal과 장애물 변화를 런타임에 계산합니다.
 
-1. 씬을 저장합니다. 저장하지 않은 씬에서는 Inspector가 "Save the scene before baking."을 보이고 Bake 버튼을 끕니다.
+1. 씬을 저장합니다. 저장하지 않은 씬에서는 Inspector가 "Save the scene before baking."을 보이고 Bake 버튼을 끕니다. 저장된 씬에 새로 더하거나 복제한 Manager는 씬을 다시 저장하지 않아도 Bake할 수 있습니다.
 2. Manager의 Bake Mode를 `StaticBaked`나 `BakedBase`로 둡니다. `RuntimeDynamic`에는 Bake 버튼이 없습니다.
 3. Edit Mode에서 Manager Inspector의 "Bake / ReBake FlowField"를 누릅니다. 메뉴 "Tools/FlowField/Bake All Managers In Open Scenes"는 열린 씬에서 Bake Asset을 쓰는 Manager를 차례로 모두 Bake합니다. 진행 중에는 Inspector의 "Cancel Bake"나 진행 창의 Cancel로 취소합니다. 둘 다 지금 Bake와 기다리는 Bake를 모두 멈춥니다.
 4. Bake는 Asset을 씬 옆, 씬 이름의 폴더(`<씬 폴더>/<씬 이름>/`)에 만들고 Manager의 Surface 또는 Volume 칸에 연결합니다. 이 Manager가 Bake한 Asset이 이미 연결돼 있으면 그 Asset을 덮어씁니다.
@@ -61,7 +61,7 @@ Inspector는 그룹마다 제목을 달고, 지금 Space Mode가 읽지 않는 �
 - Asset의 `HasCurrentFormat`이 false면 지금 코드가 읽지 않는 형식이므로 다시 Bake합니다.
 - Clear Bake는 Manager의 참조만 지우고 Asset 파일은 남깁니다. 씬을 옮기거나 씬·Manager 이름을 바꾼 뒤 참조가 빈 채로 Bake하면 새 경로에 Asset을 만들고 원래 경로의 Asset은 남으므로, 필요 없으면 직접 지웁니다.
 - Asset은 자기를 Bake한 Manager를 기억합니다. 복제한 Manager를 Bake하면 원래 Asset을 덮어쓰지 않고 자기 Asset을 새로 만들어 연결합니다.
-- **World Bake:** `FlowFieldWorld` Asset의 Bake Goals에 위치를 넣고, 그 world의 장면을 모두 Additive로 연 Edit Mode에서 world Inspector의 "Bake"를 누릅니다. 열린 장면의 영역 Manager마다 Agent 유형별로 Physics에서 칸을 만들고(RuntimeDynamic처럼), Bake Goal마다 Play와 같은 World Goal 탐색을 돌려 각 영역 바깥 경계 칸의 걸음 수를 Asset에 저장합니다. Play에서 World Goal이 Bake Goal과 같은 칸에 있고 그 칸을 품은 영역을 불러오지 않았으면, 불러온 영역은 직선 추정 대신 Bake한 걸음 수로 경계까지 이끕니다. 장면을 바꾸거나 영역을 더하면 다시 Bake합니다(world Inspector가 Bake에 없는 열린 영역을 경고합니다). World의 Space Mode·Cell Size·Lattice Origin을 바꾼 Bake는 쓰지 않습니다. 장면이나 Manager의 Bake Asset은 바꾸지 않습니다. 비활성 GameObject의 Manager는 Play에서 꺼진 Manager처럼 영역이 아니므로 Bake에서 빠지고, Bake 결과 메시지와 world Inspector가 빠진 Manager의 이름을 알립니다.
+- **World Bake:** `FlowFieldWorld` Asset의 Bake Goals에 위치를 넣고, 그 world의 장면을 모두 Additive로 연 Edit Mode에서 world Inspector의 "Bake"를 누릅니다. 열린 장면의 영역 Manager마다 Agent 유형별로 Physics에서 칸을 만들고(RuntimeDynamic처럼), Bake Goal마다 Play와 같은 World Goal 탐색을 돌려 각 영역 바깥 경계 칸의 걸음 수를 Asset에 저장합니다. Play에서 World Goal이 Bake Goal과 같은 칸에 있고 그 칸을 품은 영역을 불러오지 않았으면, 불러온 영역은 직선 추정 대신 Bake한 걸음 수로 경계까지 이끕니다. 장면을 바꾸거나 영역을 더하면 다시 Bake합니다(world Inspector가 Bake에 없는 열린 영역을 경고합니다). World의 Space Mode·Cell Size·Lattice Origin을 바꾼 Bake는 쓰지 않습니다. 장면이나 Manager의 Bake Asset은 바꾸지 않습니다. 꺼진 Manager(비활성 GameObject에 있거나 컴포넌트가 꺼진 것)는 Play에서 world에 들어가지 않으므로 Bake에서도 빠지고, Bake 결과 메시지와 world Inspector가 빠진 Manager의 이름을 알립니다.
 - `BakedBase`는 장애물 변화(등록·해제·이동·영역 알림)가 닿은 영역만 Physics로 다시 조회하므로, Bake 때 막혔던 자리도 옮긴 장애물이면 풀립니다. 그러나 Bake 뒤 아무도 지켜보지 않을 때 옮긴 장면 장애물(등록 전이나 알리지 않은 이동)은 모르므로 Bake 때 자리가 막힌 채 남습니다. `Sweep Unregistered`를 켜면 새 자리는 반영되고, Volume3D는 Bake 때 자리도 풉니다. 장면 장애물을 Editor에서 옮겼다면 다시 Bake합니다.
 
 ## 런타임 API

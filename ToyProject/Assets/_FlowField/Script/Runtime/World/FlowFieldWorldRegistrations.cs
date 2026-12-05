@@ -35,19 +35,46 @@ namespace Common.FlowField
             _areas = areas;
         }
 
+        // The registered obstacles again, for the lookup every move makes:
+        // by reference, so a destroyed Collider is still found and removed.
+        private readonly HashSet<Collider> _obstacleSet = new HashSet<Collider>(ByReference.Instance);
+
+        private sealed class ByReference : IEqualityComparer<Collider>
+        {
+            internal static readonly ByReference Instance = new ByReference();
+
+            public bool Equals(Collider left, Collider right) => ReferenceEquals(left, right);
+
+            public int GetHashCode(Collider collider) => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(collider);
+        }
+
         internal bool RegisterObstacle(Collider collider)
         {
-            if (_obstacles.Contains(collider))
+            if (!_obstacleSet.Add(collider))
                 return false;
             _obstacles.Add(collider);
-            Update();
+            // Only the new one goes to the areas here. What an area misses
+            // for another reason (it joined, restarted or was initialized
+            // again) arrives with the frame's Update, so registering many
+            // obstacles does not look at every earlier one each time.
+            Give(collider);
             return true;
         }
 
         internal bool UnregisterObstacle(Collider collider)
         {
-            if (!_obstacles.Remove(collider))
+            if (!_obstacleSet.Remove(collider))
                 return false;
+            // By reference as well: List.Remove would take any destroyed
+            // Collider for another destroyed one.
+            for (int i = 0; i < _obstacles.Count; i++)
+            {
+                if (ReferenceEquals(_obstacles[i], collider))
+                {
+                    _obstacles.RemoveAt(i);
+                    break;
+                }
+            }
             ForgetRefusals(collider);
             _areas.EnterOperations();
             try
@@ -70,7 +97,7 @@ namespace Common.FlowField
         // Called as an obstacle moves, so it runs no closure.
         internal bool NotifyObstacleMoved(Collider collider)
         {
-            if (!_obstacles.Contains(collider))
+            if (!_obstacleSet.Contains(collider))
                 return false;
             _areas.EnterOperations();
             try
@@ -130,8 +157,34 @@ namespace Common.FlowField
             if (_modifiers.Contains(modifier))
                 return false;
             _modifiers.Add(modifier);
-            Update();
+            Give(modifier);
             return true;
+        }
+
+        // Hands one new registration to every area that takes registrations.
+        private void Give(object registration)
+        {
+            _areas.EnterOperations();
+            try
+            {
+                IReadOnlyList<FlowFieldWorldArea> areas = _areas.All;
+                for (int a = 0; a < areas.Count; a++)
+                {
+                    FlowFieldManager manager = areas[a].Manager;
+                    if (!Takes(manager, removal: false))
+                        continue;
+                    FlowFieldSession session = manager.Session;
+                    bool held = registration is Collider collider
+                        ? manager.IsDynamicObstacleRegistered(collider)
+                        : session.Modifiers.Contains((IFlowFieldVectorModifier)registration);
+                    if (!held)
+                        TryRegister(manager, session, registration);
+                }
+            }
+            finally
+            {
+                _areas.ExitOperations();
+            }
         }
 
         internal bool UnregisterModifier(IFlowFieldVectorModifier modifier)
@@ -190,7 +243,12 @@ namespace Common.FlowField
         /// <summary>Every area that takes registrations holds every one; destroyed ones leave.</summary>
         internal void Update()
         {
-            _obstacles.RemoveAll(IsDestroyed);
+            if (_obstacles.RemoveAll(IsDestroyed) > 0)
+            {
+                _obstacleSet.Clear();
+                for (int i = 0; i < _obstacles.Count; i++)
+                    _obstacleSet.Add(_obstacles[i]);
+            }
             _modifiers.RemoveAll(IsMissing);
             if (_refused.Count > 0)
                 _refused.RemoveWhere(IsStaleRefusal);

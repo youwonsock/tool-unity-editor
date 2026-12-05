@@ -144,6 +144,17 @@ namespace Common.FlowField.Tests
             Assert.That(FlowFieldWorldBaker.Describe(world, out type), Does.Not.Contain("inactive"));
             Assert.That(type, Is.EqualTo(MessageType.Info));
 
+            // A disabled Manager on an active GameObject never joins its world
+            // in Play Mode either, so it is left out and named the same way.
+            FlowFieldManager off = CreateManager("Off", FlowFieldSpaceMode.Surface2D, new Vector3(0f, 0f, 20f), new Vector3(4f, 4f, 4f), world);
+            off.enabled = false;
+            Assert.That(FlowFieldWorldBaker.TryBake(world, out message), Is.True, message);
+            Assert.That(message, Does.Contain("across 1 area(s)").And.Contain("1 inactive Manager(s)").And.Contain("Off"));
+            Assert.That(FlowFieldWorldBaker.Describe(world, out type), Does.StartWith("Baked 1 Goal cell").And.Contain("Off"));
+            Assert.That(type, Is.EqualTo(MessageType.Warning));
+            Object.DestroyImmediate(off.gameObject);
+            Assert.That(FlowFieldWorldBaker.Describe(world, out type), Does.Not.Contain("inactive"));
+
             GameObject late = CreateManager("Late", FlowFieldSpaceMode.Surface2D, new Vector3(0f, 0f, 12f), new Vector3(4f, 4f, 4f), world).gameObject;
             Assert.That(FlowFieldWorldBaker.Describe(world, out type), Does.Contain("Late is not in the bake"));
             Assert.That(type, Is.EqualTo(MessageType.Warning));

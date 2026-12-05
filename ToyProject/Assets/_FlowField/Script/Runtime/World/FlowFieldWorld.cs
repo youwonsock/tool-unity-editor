@@ -177,14 +177,17 @@ namespace Common.FlowField
             FlowFieldSession.CheckBatch(worldPositions.Length, samples.Length, sampled.Length);
             int count = 0;
             int start = 0;
+            FlowFieldManager area = worldPositions.Length > 0 ? AreaOrNull(worldPositions[0]) : null;
             while (start < worldPositions.Length)
             {
-                // One run: the positions from here on that lie in the same area, or in none.
-                TryGetArea(worldPositions[start], out FlowFieldManager area);
+                // One run: the positions from here on that lie in the same
+                // area, or in none. The lookup that ends a run is the next
+                // run's area, so each position is looked up once.
                 int end = start + 1;
+                FlowFieldManager next = null;
                 while (end < worldPositions.Length)
                 {
-                    TryGetArea(worldPositions[end], out FlowFieldManager next);
+                    next = AreaOrNull(worldPositions[end]);
                     if (!ReferenceEquals(next, area))
                         break;
                     end++;
@@ -196,9 +199,15 @@ namespace Common.FlowField
                     count += area.TrySampleMany(
                         worldPositions.Slice(start, length), goal, samples.Slice(start, length), sampled.Slice(start, length));
                 start = end;
+                area = next;
             }
             return count;
         }
+
+        // The area TrySample would read at the position, or null: an area
+        // whose Manager was destroyed is none, as TryGetArea answers.
+        private FlowFieldManager AreaOrNull(Vector3 worldPosition)
+            => TryGetArea(worldPosition, out FlowFieldManager area) ? area : null;
 
         /// <summary>
         /// Registers an obstacle with every area, for one that may move from one area into another:
