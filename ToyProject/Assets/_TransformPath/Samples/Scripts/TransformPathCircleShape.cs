@@ -31,7 +31,9 @@ namespace Common.TransformPath.Samples
                 return false;
             }
             Vector3 center = transform.position;
-            shapeChanged = center != _center || _radius != _builtRadius || _clockwise != _builtClockwise;
+            // Compared exactly. Vector3's != lets a small move pass as none, and the kept
+            // centre is replaced below either way: the circle would move with no one told.
+            shapeChanged = !center.Equals(_center) || _radius != _builtRadius || _clockwise != _builtClockwise;
             _center = center;
             _builtRadius = _radius;
             _builtClockwise = _clockwise;

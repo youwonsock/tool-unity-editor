@@ -94,5 +94,33 @@ namespace Common.TransformPath.Tests
 
             Assert.IsFalse(shape.IsReady);
         }
+
+        [Test]
+        public void MoveTooSmallForVector3Equality_IsStillPublished()
+        {
+            var host = new GameObject("Shape");
+            try
+            {
+                TestCircleShape shape = host.AddComponent<TestCircleShape>();
+                shape.Rebuild();
+                int revision = shape.Revision;
+                Vector3 before = shape.Sample(0f);
+
+                // Vector3's == calls these two the same place.
+                host.transform.position = new Vector3(1e-6f, 0f, 0f);
+                Assert.IsTrue(host.transform.position == Vector3.zero);
+                shape.Rebuild();
+
+                // The shape draws from where it is now, so it has to say that it changed.
+                Assert.AreNotEqual(before.x, shape.Sample(0f).x);
+                Assert.AreEqual(revision + 1, shape.Revision);
+                shape.Rebuild();
+                Assert.AreEqual(revision + 1, shape.Revision, "The same place again is no change.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

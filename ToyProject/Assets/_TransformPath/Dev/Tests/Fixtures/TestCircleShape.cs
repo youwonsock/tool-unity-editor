@@ -22,7 +22,8 @@ namespace Common.TransformPath.Tests
         protected override bool TryPrepare(out float length, out bool shapeChanged, out string error)
         {
             Vector3 center = transform.position;
-            shapeChanged = center != _center || !Mathf.Approximately(Radius, _radius);
+            // Compared exactly: what is kept below is what Evaluate draws, however small the change.
+            shapeChanged = !center.Equals(_center) || Radius != _radius;
             _center = center;
             _radius = Radius;
             length = BreakLength ? float.NaN : 2f * Mathf.PI * Radius;
