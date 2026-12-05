@@ -50,7 +50,7 @@ namespace Common.TransformPath.Tests
         [Test]
         public void CreatePathPoints_RefusesAPrefabAssetThatIsNotOpen()
         {
-            var host = new GameObject("Prefab Path");
+            GameObject host = Track(new GameObject("Prefab Path"));
             host.AddComponent<PathData>();
             AssetDatabase.CreateFolder("Assets", TEMP_FOLDER.Substring("Assets/".Length));
             GameObject asset = PrefabUtility.SaveAsPrefabAsset(host, TEMP_FOLDER + "/Path.prefab");
@@ -127,7 +127,8 @@ namespace Common.TransformPath.Tests
                 for (int i = 0; i < points.Count; i++)
                     list.GetArrayElementAtIndex(i).objectReferenceValue = points[i];
                 serialized.ApplyModifiedPropertiesWithoutUndo();
-                Assume.That(preview.GetPhysicsScene() != Physics.defaultPhysicsScene);
+                Assert.That(preview.GetPhysicsScene() != Physics.defaultPhysicsScene,
+                    "The preview scene needs its own physics scene for this test to mean anything.");
                 Physics.SyncTransforms();
                 ground.transform.position = new Vector3(0f, 1.5f, 0f);
 
