@@ -296,6 +296,16 @@ namespace Common.TransformPath
 
         private protected override void MarkFailed() => _failed = true;
 
+        private protected override void ClearBuild()
+        {
+            _polyline = null;
+            _movement = default(PathMovementSettings);
+            _events = Array.Empty<PathRuntimeEvent>();
+            _failed = false;
+            _runtimePoints = null;
+            _awoken = false;
+        }
+
         private protected override PathRuntimeEvent[] WholeRouteEvents => _events;
 
         private protected override PathRoute CreateRoute()

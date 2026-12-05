@@ -125,7 +125,7 @@
 - 미리보기 설정 필드는 Player에서도 직렬화합니다. Editor와 Player의 데이터 레이아웃이 같아야 하기 때문이며, Player에서는 읽지 않습니다.
 - 이동 설정 UI와 Rebuild·이벤트 정렬 도구는 `PathInspectorGUI`에 있습니다. 이동 값은 `0.001..9999`로 제한하며, 값 칸을 고칠 때만 제한해 여러 오브젝트의 Mode만 바꾸면 각자의 값이 남습니다. Rebuild 버튼은 직렬화 데이터를 바꾸지 않으므로 Undo 기록과 씬 dirty를 남기지 않습니다. **Rebuild Sequence**는 구간 PathData를 먼저 빌드해, 선택 구간 패널에서 바꾼 경로 이동 값을 Play Mode에서도 반영합니다. 구간을 Override로 바꾸면 방금까지 쓰던 경로 자신의 이동 설정으로 시작합니다(PathData가 있을 때. 여러 대상을 함께 편집하면 대상마다 자기 경로의 설정). `MultiPathData`의 미리보기 크기 적용과 구별 색 지정은 버튼으로만 실행합니다. 이 두 버튼과 웨이포인트 그룹의 Align 버튼은 Play Mode에서 꺼집니다.
 - Scene View는 이벤트 위치와 이름을 표시만 합니다. 이벤트 진행률은 Inspector에서 편집합니다.
-- `PathShapeProviderEditor`는 모든 모양의 Inspector로, 모양의 필드 다음에 `PathData`와 같은 이동 설정 UI(`PathInspectorGUI.DrawMovementSection`)와 **Rebuild Runtime Path**를 둡니다. `PathShapeGizmoDrawer`는 모양을 128점으로 샘플한 선과 시작점을 그립니다. Edit Mode에서는 그릴 때마다 `Rebuild`해 현재 설정을 보여 주고, Play Mode에서는 발행된 모양만 그립니다. 샘플이 던지면 같은 모양은 다시 그릴 수 있을 때까지 한 번만 기록합니다.
+- `PathShapeProviderEditor`는 모든 모양의 Inspector로, 모양의 필드 다음에 `PathData`와 같은 이동 설정 UI(`PathInspectorGUI.DrawMovementSection`)와 **Rebuild Runtime Path**를 둡니다. `PathShapeGizmoDrawer`는 모양을 128점으로 샘플한 선과 시작점을 그립니다. Edit Mode에서는 그릴 때마다 `Rebuild`해 현재 설정을 보여 주고, Play Mode에서는 발행된 모양만 그립니다. Play Mode에 들어갈 때는 `PathPlayModeBuildReset`이 열린 씬의 모든 Provider(꺼진 오브젝트 포함)를 빌드 전 상태로 되돌립니다. 씬 리로드를 끈 프로젝트에서는 Unity가 직렬화하지 않는 필드를 그대로 두기 때문이며, 되돌리지 않으면 Edit Mode에서 그리려고 한 빌드나 Rebuild 버튼의 빌드가 Play Mode의 첫 빌드를 대신하고, 이미 한 번 보고한 빌드 오류가 Play Mode에서 다시 기록되지 않습니다. 되돌려도 리비전은 이어서 오르고 `PathChanged`는 보내지 않으며, `SetControlPoints`로 Edit Mode에서 준 좌표도 함께 지웁니다. 샘플이 던지면 같은 모양은 다시 그릴 수 있을 때까지 한 번만 기록합니다.
 
 <p align="center">
   <img src="Images/editor-ui-multipath-inspector.png" alt="MultiPathData Inspector" width="48%">
