@@ -14,7 +14,7 @@ namespace Common.FlowField.Tests
     /// Surface2D. The test keeps its own copy of the region lists with the same
     /// merge rule.
     /// </summary>
-    [TestFixture, Category("Safety")]
+    [TestFixture, Category("Safety"), Category(FlowFieldTestCategories.Fast)]
     internal sealed class UncertainCellLookupTests
     {
         private const int Steps = 400;

@@ -18,7 +18,7 @@ namespace Common.FlowField.Tests
     /// blocked; and a Manager moved during a build builds them again on its
     /// new grid.
     /// </summary>
-    [TestFixture, Category("Goal")]
+    [TestFixture, Category("Goal"), Category(FlowFieldTestCategories.Fast)]
     internal sealed class AdditionalGoalTests
     {
         private const int StormSteps = 24;

@@ -12,7 +12,7 @@ namespace Common.FlowField.Tests
     /// names the seed and the step to replay. After the storm and one fixed
     /// Goal the field must equal a fresh session's field with that Goal.
     /// </summary>
-    [TestFixture, Category("Gate")]
+    [TestFixture, Category("Gate"), Category(FlowFieldTestCategories.Fast)]
     internal sealed class EditModeStormTests
     {
         private const int Steps = 24;

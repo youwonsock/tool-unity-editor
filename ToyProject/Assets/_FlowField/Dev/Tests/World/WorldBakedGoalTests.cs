@@ -168,6 +168,7 @@ namespace Common.FlowField.Tests
         private static IEnumerator EnterPlayModeKeepingScene()
         {
             Assert.That(EditorApplication.isPlaying, Is.False, "A test entered Play Mode twice.");
+            FlowFieldPlayScene.AssertEnterPlayModeOptions();
             EditorApplication.isPlaying = true;
             float deadline = Time.realtimeSinceStartup + SettleTimeoutSeconds;
             while (!EditorApplication.isPlaying)

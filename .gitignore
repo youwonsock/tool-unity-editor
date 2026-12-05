@@ -36,3 +36,7 @@ ToyProject/Assets/_OptimizeTool/Dev/Benchmark/Plugins/macOS/OptimizeToolGpuTimer
 ToyProject/Assets/_OptimizeTool/Dev/Benchmark/Plugins/macOS/OptimizeToolGpuTimer.bundle.meta
 ToyProject/Assets/_OptimizeTool/Dev/Benchmark/Plugins.meta
 ToyProject/Assets/_OptimizeTool/Dev/Benchmark/Plugins/macOS.meta
+
+# Scene copies and bakes the FlowField tests write and delete; a crashed run leaves them
+ToyProject/Assets/_FlowField/Dev/Tests/Temp/
+ToyProject/Assets/_FlowField/Dev/Tests/Temp.meta

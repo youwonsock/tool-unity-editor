@@ -11,7 +11,7 @@ namespace Common.FlowField.Tests
     /// direction's X axis is the largest; the unturned +X direction keeps
     /// moving with the published sample.
     /// </summary>
-    [TestFixture, Category("Safety")]
+    [TestFixture, Category("Safety"), Category(FlowFieldTestCategories.Fast)]
     internal sealed class VolumeTurnedStepTests
     {
         private const int Size = 3;

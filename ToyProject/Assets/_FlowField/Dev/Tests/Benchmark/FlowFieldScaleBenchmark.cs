@@ -146,6 +146,7 @@ namespace Common.FlowField.Tests
                 Assert.Ignore("Start the measurement from Tools > FlowField > Benchmark > Measure Scale.");
 
             Assert.That(EditorApplication.isPlaying, Is.False, "Play Mode is already running.");
+            FlowFieldPlayScene.AssertEnterPlayModeOptions();
             // Jobs compile before their first run, so no case measures managed job code.
             bool synchronous = BurstCompiler.Options.EnableBurstCompileSynchronously;
             BurstCompiler.Options.EnableBurstCompileSynchronously = true;
