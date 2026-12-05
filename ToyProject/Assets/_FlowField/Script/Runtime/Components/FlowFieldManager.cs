@@ -16,7 +16,7 @@ namespace Common.FlowField
     /// the obstacle sweep the settings can enable looks for unregistered ones.
     /// </summary>
     [DefaultExecutionOrder(-300)]
-    public partial class FlowFieldManager : MonoBehaviour, IFlowFieldController
+    public partial class FlowFieldManager : MonoBehaviour, IFlowFieldController, IFlowFieldBatchProvider
     {
 
         // Serialized as bundles; FlowFieldManagerSettings.cs holds the

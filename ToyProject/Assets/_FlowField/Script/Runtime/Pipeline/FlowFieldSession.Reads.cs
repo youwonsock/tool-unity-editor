@@ -49,7 +49,12 @@ namespace Common.FlowField
                 : FlowFieldSampler.SampleMany(field, positions, Safety, GoalCells(), samples, sampled);
         }
 
-        private static void CheckBatch(int positions, int samples, int sampled)
+        /// <summary>
+        /// A batch read's results need an entry for every position; a Manager
+        /// with no session checks this too, so a short span fails the same way
+        /// whatever the state.
+        /// </summary>
+        internal static void CheckBatch(int positions, int samples, int sampled)
         {
             if (samples < positions)
                 throw new ArgumentException("The samples span is shorter than the positions.", nameof(samples));

@@ -47,27 +47,55 @@ namespace Common.FlowField.Samples
                 agent.Init();
         }
 
-        protected void SimulateOwnedAgents(float deltaTime, bool throwOnMissing = false)
+        // One entry per owned agent, kept between steps so a step allocates nothing.
+        private Vector3[] _samplePositions = Array.Empty<Vector3>();
+        private FlowFieldSample[] _samples = Array.Empty<FlowFieldSample>();
+        private bool[] _sampled = Array.Empty<bool>();
+
+        /// <summary>
+        /// Steps every owned agent with one batch read of the provider they
+        /// all follow: the positions are gathered, read together
+        /// (<see cref="FlowFieldProviderExtensions"/>), and each agent steers
+        /// by its own sample. Each agent gets the sample its own TrySample
+        /// would give it; the batch only saves what is the same for all of
+        /// them. A missing or uninitialized agent is skipped, or thrown for.
+        /// </summary>
+        protected void SimulateOwnedAgents(IFlowFieldProvider provider, float deltaTime, bool throwOnMissing = false)
         {
-            for (int index = 0; index < _ownedAgents.Count; index++)
+            if (provider == null)
+                throw new ArgumentNullException(nameof(provider));
+            int count = _ownedAgents.Count;
+            if (_samplePositions.Length < count)
+            {
+                _samplePositions = new Vector3[count];
+                _samples = new FlowFieldSample[count];
+                _sampled = new bool[count];
+            }
+
+            for (int index = 0; index < count; index++)
             {
                 FlowFieldSampleAgent agent = _ownedAgents[index];
-                if (agent == null)
+                if (agent == null || !agent.IsInitialized)
                 {
                     if (throwOnMissing)
-                        throw new InvalidOperationException($"FlowField agent {index} is missing.");
+                        throw new InvalidOperationException($"FlowField agent {index} is missing or not initialized.");
+                    // No position: the read gives it no sample, and it is skipped below.
+                    _samplePositions[index] = new Vector3(float.NaN, float.NaN, float.NaN);
                     continue;
                 }
+                _samplePositions[index] = agent.SamplePosition;
+            }
 
-                if (!agent.IsInitialized)
-                {
-                    if (throwOnMissing)
-                        throw new InvalidOperationException(
-                            $"FlowField agent {index} is not initialized.");
-                    continue;
-                }
+            provider.TrySampleMany(
+                new ReadOnlySpan<Vector3>(_samplePositions, 0, count),
+                new Span<FlowFieldSample>(_samples, 0, count),
+                new Span<bool>(_sampled, 0, count));
 
-                agent.Simulate(deltaTime);
+            for (int index = 0; index < count; index++)
+            {
+                FlowFieldSampleAgent agent = _ownedAgents[index];
+                if (agent != null && agent.IsInitialized)
+                    agent.Simulate(deltaTime, _sampled[index], in _samples[index]);
             }
         }
 

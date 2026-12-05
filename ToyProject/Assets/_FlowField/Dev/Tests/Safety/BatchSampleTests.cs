@@ -150,7 +150,8 @@ namespace Common.FlowField.Tests
             Assert.That(count, Is.EqualTo(expected), when + ": the count of sampled positions");
         }
 
-        private static void AssertSame(bool single, in FlowFieldSample expected, bool batch, in FlowFieldSample actual, string where)
+        /// <summary>One position's batch result against its single read, bit for bit.</summary>
+        internal static void AssertSame(bool single, in FlowFieldSample expected, bool batch, in FlowFieldSample actual, string where)
         {
             Assert.That(batch, Is.EqualTo(single), where + ": whether it was sampled");
             Assert.That(Bits(actual.Direction), Is.EqualTo(Bits(expected.Direction)), where + ": Direction");

@@ -157,6 +157,50 @@ namespace Common.FlowField
         }
 
         /// <summary>
+        /// <see cref="TrySample"/> for many positions in one call, as
+        /// <see cref="IFlowFieldBatchProvider"/> reads one Manager: each position gets what TrySample
+        /// gives and returns for it. Positions that follow one another in the same area are read
+        /// together, so movers kept in order of their area cost least. It never throws for a
+        /// position or a state, and allocates nothing.
+        /// </summary>
+        /// <returns>How many positions were sampled.</returns>
+        /// <exception cref="System.ArgumentException">
+        /// <paramref name="samples"/> or <paramref name="sampled"/> is shorter than
+        /// <paramref name="worldPositions"/>.
+        /// </exception>
+        public int TrySampleMany(
+            System.ReadOnlySpan<Vector3> worldPositions,
+            FlowFieldGoalHandle goal,
+            System.Span<FlowFieldSample> samples,
+            System.Span<bool> sampled)
+        {
+            FlowFieldSession.CheckBatch(worldPositions.Length, samples.Length, sampled.Length);
+            int count = 0;
+            int start = 0;
+            while (start < worldPositions.Length)
+            {
+                // One run: the positions from here on that lie in the same area, or in none.
+                TryGetArea(worldPositions[start], out FlowFieldManager area);
+                int end = start + 1;
+                while (end < worldPositions.Length)
+                {
+                    TryGetArea(worldPositions[end], out FlowFieldManager next);
+                    if (!ReferenceEquals(next, area))
+                        break;
+                    end++;
+                }
+                int length = end - start;
+                if (ReferenceEquals(area, null))
+                    FlowFieldSampler.SampleNone(length, samples.Slice(start, length), sampled.Slice(start, length));
+                else
+                    count += area.TrySampleMany(
+                        worldPositions.Slice(start, length), goal, samples.Slice(start, length), sampled.Slice(start, length));
+                start = end;
+            }
+            return count;
+        }
+
+        /// <summary>
         /// Registers an obstacle with every area, for one that may move from one area into another:
         /// each area rebuilds the cells it reaches, and areas that join later take it too. Report
         /// moves with <see cref="NotifyDynamicObstacleMoved"/>. StaticBaked areas keep their bake.
