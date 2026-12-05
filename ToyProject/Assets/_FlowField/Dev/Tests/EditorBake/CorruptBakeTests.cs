@@ -178,7 +178,7 @@ namespace Common.FlowField.Tests
         public void VolumeSecondAnchorIsRefused()
             => AssertVolumeRefused(
                 (asset, count, directed) => asset.FindProperty("_nextCells").GetArrayElementAtIndex(directed).intValue = directed,
-                "is invalid");
+                "non-goal anchor");
 
         // The links are checked against the ones the solve itself builds from the blocked cells.
         [Test]
@@ -189,13 +189,13 @@ namespace Common.FlowField.Tests
                     SerializedProperty mask = asset.FindProperty("_topologyMasks").GetArrayElementAtIndex(directed);
                     mask.longValue = mask.longValue == 0 ? 1 : 0;
                 },
-                "is invalid");
+                "differs from its open steps");
 
         [Test]
         public void VolumeUnknownEscapeFaceIsRefused()
             => AssertVolumeRefused(
                 (asset, count, directed) => asset.FindProperty("_escapeFaces").GetArrayElementAtIndex(directed).intValue = 99,
-                "is invalid");
+                "invalid numeric, sentinel, flags, or escape direction");
 
         private void AssertVolumeRefused(Action<SerializedObject, int, int> damage, string expectedPart)
         {

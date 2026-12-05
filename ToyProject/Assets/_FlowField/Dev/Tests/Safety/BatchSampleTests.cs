@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using NUnit.Framework;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.TestTools.Constraints;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace Common.FlowField.Tests
 {
@@ -56,18 +58,45 @@ namespace Common.FlowField.Tests
             int sampled = AssertSame(session, positions, "with a Goal");
             Assert.That(sampled, Is.GreaterThan(PositionCount / 4), "Too few positions lie inside the grid to compare.");
 
-            // Notified regions stop the cells they reach until a build publishes.
-            float size = grid.CellSize * 4f;
+            // Notified regions stop the cells they reach until a build
+            // publishes: some positions that moved now stop, in both reads.
+            int movingBefore = CountMoving(session, positions);
+            float size = grid.CellSize * 12f;
             session.NotifyObstacleRegionDirtyCommand(new Bounds(centre, Vector3.one * size));
             session.NotifyObstacleRegionDirtyCommand(new Bounds(grid.CellCenter(0), Vector3.one * size));
             Assert.That(session.Safety.UncertainRegionCount, Is.GreaterThan(0));
+            Assert.That(CountMoving(session, positions), Is.LessThan(movingBefore), "The notified regions stopped no position.");
             AssertSame(session, positions, "with uncertain regions");
-
-            // A build stopped part way: Surface2D then reads its newer cells.
-            session.Pump(FlowFieldTestBudget.AfterChecks(2), waitForWorker: false);
-            AssertSame(session, positions, "during a build");
             FlowFieldEditSessions.Settle(session, "the obstacle regions");
             AssertSame(session, positions, "after the regions resolved");
+
+            // A build stopped part way, after it found a cell newly blocked
+            // that no notice named: a rebuild queries every obstacle and marks
+            // no region. Surface2D then answers from the build's newer cells,
+            // so the read at that cell differs from the published one, and the
+            // batch read must take those cells too.
+            int moving = FirstMoving(session, positions);
+            Assert.That(session.TrySample(positions[moving], out FlowFieldSample published), Is.True);
+            var box = new GameObject("Unreported Box");
+            box.layer = FirstLayer(settings.Obstacles.Layer);
+            box.transform.position = positions[moving];
+            box.AddComponent<BoxCollider>().size = new Vector3(grid.CellSize * 3f, 200f, grid.CellSize * 3f);
+            Physics.SyncTransforms();
+            session.SubmitConfig(FlowFieldEditSessions.WithGoal(manager, settings, centre), FlowFieldConfigChange.Rebuild);
+            session.Pump(FlowFieldTestBudget.AfterChecks(2), waitForWorker: false);
+            Assert.That(session.HasActiveBuild, Is.True, "The build finished before it could be read part way.");
+            Assert.That(session.Safety.UncertainRegionCount, Is.Zero, "A rebuild marks no region.");
+            if (grid.SpaceMode == FlowFieldSpaceMode.Surface2D)
+            {
+                Assert.That(session.TrySample(positions[moving], out FlowFieldSample staged), Is.True);
+                Assert.That(Bits(staged.Direction) != Bits(published.Direction)
+                    || staged.SpeedMultiplier != published.SpeedMultiplier, Is.True,
+                    "The build's newer cells did not change the read at the newly blocked cell.");
+            }
+            AssertSame(session, positions, "during a build");
+            FlowFieldEditSessions.Settle(session, "the rebuild");
+            AssertSame(session, positions, "after the rebuild");
+            AssertAllocatesNothing(session, positions);
 
             int goal = session.AddGoalCommand(FlowFieldGoalKind.Shared, FlowFieldGoalRequest.Position(grid.CellCenter(grid.CellCount / 3)));
             AssertSameGoal(session, goal, none, "before the additional Goal is built");
@@ -91,6 +120,52 @@ namespace Common.FlowField.Tests
             var sampled = new[] { true, true, true, true };
             Assert.That(session.TrySampleMany(positions, samples, sampled), Is.Zero);
             Assert.That(sampled, Is.All.False);
+        }
+
+        // How many positions a single read sends somewhere.
+        private static int CountMoving(FlowFieldSession session, Vector3[] positions)
+        {
+            int moving = 0;
+            for (int i = 0; i < positions.Length; i++)
+            {
+                if (session.TrySample(positions[i], out FlowFieldSample sample) && sample.HasCell && sample.SpeedMultiplier > 0f)
+                    moving++;
+            }
+            return moving;
+        }
+
+        private static int FirstMoving(FlowFieldSession session, Vector3[] positions)
+        {
+            for (int i = 0; i < positions.Length; i++)
+            {
+                if (session.TrySample(positions[i], out FlowFieldSample sample) && sample.HasCell && sample.SpeedMultiplier > 0f)
+                    return i;
+            }
+            Assert.Fail("No position moves.");
+            return -1;
+        }
+
+        private static int FirstLayer(LayerMask mask)
+        {
+            for (int layer = 0; layer < 32; layer++)
+            {
+                if ((mask.value & (1 << layer)) != 0)
+                    return layer;
+            }
+            Assert.Fail("The Manager has no Obstacle Layer.");
+            return -1;
+        }
+
+        // The documented promise: a batch read allocates nothing. The first
+        // call may still size what the session keeps, so it is not counted.
+        private static void AssertAllocatesNothing(FlowFieldSession session, Vector3[] positions)
+        {
+            var samples = new FlowFieldSample[positions.Length];
+            var sampled = new bool[positions.Length];
+            session.TrySampleMany(positions, samples, sampled);
+            Assert.That(
+                () => { session.TrySampleMany(positions, samples, sampled); },
+                Is.Not.AllocatingGCMemory());
         }
 
         // Seeded positions over the grid and a margin around it, with the

@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 using UnityEngine.TestTools;
 using static Common.FlowField.Tests.FlowFieldGoalTestSupport;
@@ -97,10 +98,48 @@ namespace Common.FlowField.Tests
             Assert.Throws<ArgumentException>(() => manager.TrySampleMany(positions, goal, new FlowFieldSample[positions.Length], new bool[1]));
             Assert.Throws<ArgumentException>(() => plain.TrySampleMany(positions, new FlowFieldSample[1], new bool[positions.Length]));
 
+            // A disabled Manager is suspended: it answers nothing until it is enabled again.
+            manager.enabled = false;
+            Assert.That(manager.State, Is.EqualTo(FlowFieldRuntimeState.Suspended));
+            Assert.That(manager.TrySample(bounds.center, out _), Is.False);
+            AssertSamplesNothing(manager.TrySampleMany(positions, samples, sampled), samples, sampled, "a suspended Manager");
+            AssertSamplesNothing(manager.TrySampleMany(positions, goal, samples, sampled), samples, sampled, "a suspended Manager's Goal");
+            manager.enabled = true;
+
             manager.Release();
             AssertSamplesNothing(manager.TrySampleMany(positions, samples, sampled), samples, sampled, "a released Manager");
             AssertSamplesNothing(manager.TrySampleMany(positions, goal, samples, sampled), samples, sampled, "a released Manager's Goal");
             Assert.Throws<ArgumentException>(() => manager.TrySampleMany(positions, new FlowFieldSample[1], new bool[positions.Length]));
+
+            // An Additional Agent Type has a session of its own: the typed
+            // batch read is that session's, position for position.
+            var serialized = new SerializedObject(manager);
+            SerializedProperty types = serialized.FindProperty(FlowFieldManager.PropertyNames.AgentTypes);
+            types.arraySize = 1;
+            SerializedProperty added = types.GetArrayElementAtIndex(0);
+            added.FindPropertyRelative("Name").stringValue = "Wide";
+            added.FindPropertyRelative("Clearance").floatValue = 0.6f;
+            added.FindPropertyRelative("MaxSlope").floatValue = serialized.FindProperty("_surface.MaxSlope").floatValue;
+            added.FindPropertyRelative("MaxStepHeight").floatValue = serialized.FindProperty("_surface.MaxStepHeight").floatValue;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            manager.Init();
+            Assert.That(manager.TryGetAgentType("Wide", out FlowFieldAgentType wide), Is.True);
+            float deadline = Time.realtimeSinceStartup + 60f;
+            while (!manager.IsReady || !manager.IsAgentTypeReady(wide))
+            {
+                Assert.That(Time.realtimeSinceStartup, Is.LessThan(deadline), "The agent type never built: " + FlowFieldPlayScene.Describe());
+                yield return null;
+            }
+            count = manager.TrySampleMany(positions, wide, samples, sampled);
+            expected = 0;
+            for (int i = 0; i < positions.Length; i++)
+            {
+                bool single = manager.TrySample(positions[i], wide, out FlowFieldSample sample);
+                BatchSampleTests.AssertSame(single, sample, sampled[i], samples[i], "the Wide agent type, position " + i);
+                expected += single ? 1 : 0;
+            }
+            Assert.That(count, Is.EqualTo(expected));
+            Assert.That(count, Is.GreaterThan(PositionCount / 4), "The agent type's field answers too few positions to compare.");
         }
 
         // Seeded positions over the bounds and a margin around them, with values that are not finite.
