@@ -121,6 +121,7 @@ namespace Common.FlowField.Editor
             {
                 FlowFieldManager manager = managers[i];
                 if (manager.World == world
+                    && IsArea(manager)
                     && manager.TryGetLayout(out _, out FlowFieldGridSpace grid)
                     && FlowFieldWorldAreas.TryLatticeBox(world, grid, out FlowFieldLatticeBox box, out _)
                     && !bake.HasArea(in box))
@@ -144,10 +145,16 @@ namespace Common.FlowField.Editor
             return $"Baked {cells.Count} Goal cell(s) for {string.Join(", ", names)}.{leftOut}";
         }
 
-        // The bake takes the Managers on active GameObjects only, as a
+        // An area of the world in Play Mode: an enabled Manager on an active
+        // GameObject. A disabled component on an active GameObject is none,
+        // though a search that leaves out inactive objects still finds it.
+        private static bool IsArea(FlowFieldManager manager)
+            => manager.enabled && manager.gameObject.activeInHierarchy;
+
+        // The bake takes the enabled Managers on active GameObjects only, as a
         // disabled Manager is no area of its world in Play Mode either. One
-        // that is inactive by oversight would silently be missing from the
-        // baked steps, so the bake and the Inspector name those it left out.
+        // that is off by oversight would silently be missing from the baked
+        // steps, so the bake and the Inspector name those it left out.
         private static string LeftOutNote(FlowFieldWorld world)
         {
             const int MaxNames = 5;
@@ -159,7 +166,7 @@ namespace Common.FlowField.Editor
             for (int i = 0; i < managers.Length; i++)
             {
                 FlowFieldManager manager = managers[i];
-                if (manager.World != world || manager.gameObject.activeInHierarchy)
+                if (manager.World != world || IsArea(manager))
                     continue;
                 if (count++ < MaxNames)
                     names.Add(manager.name);
@@ -193,7 +200,7 @@ namespace Common.FlowField.Editor
             for (int i = 0; i < managers.Length; i++)
             {
                 FlowFieldManager manager = managers[i];
-                if (manager.World != world)
+                if (manager.World != world || !IsArea(manager))
                     continue;
                 if (!manager.TryValidateBakeSettings(out string reason)
                     || !manager.TryValidateAgentTypes(out reason)
