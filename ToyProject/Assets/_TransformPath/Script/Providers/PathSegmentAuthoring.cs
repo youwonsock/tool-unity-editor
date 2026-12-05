@@ -52,6 +52,13 @@ namespace Common.TransformPath
         public EPathSegmentMovementSource MovementSource => _movementSource;
         public bool PreservePreviousSpeed => _preservePreviousSpeed;
 
+        /// <summary>Whether an Override segment's stored movement is exactly what made these settings.</summary>
+        internal bool MatchesOverride(PathMovementSettings published)
+        {
+            return _movementSource == EPathSegmentMovementSource.Override
+                && published.MatchesAuthoring(_moveType, _moveValue, _timeCurve);
+        }
+
         internal bool TryResolveMovement(out PathMovementSettings settings, out string error)
         {
             PathData path = Path;

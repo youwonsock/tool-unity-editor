@@ -85,6 +85,47 @@ namespace Common.TransformPath
             return true;
         }
 
+        /// <summary>
+        /// Whether two curves hold exactly the same keys and wrap modes. Unlike
+        /// <see cref="AreSameCurve"/> nothing is approximate, so a curve that
+        /// matches one already validated needs no validation again. It allocates nothing.
+        /// </summary>
+        public static bool AreIdenticalCurves(AnimationCurve left, AnimationCurve right)
+        {
+            if (ReferenceEquals(left, right))
+                return true;
+            if (left == null || right == null
+                || left.preWrapMode != right.preWrapMode
+                || left.postWrapMode != right.postWrapMode
+                || left.length != right.length)
+                return false;
+            for (int i = 0; i < left.length; i++)
+            {
+                Keyframe leftKey = left[i];
+                Keyframe rightKey = right[i];
+                if (leftKey.time != rightKey.time
+                    || leftKey.value != rightKey.value
+                    || leftKey.inTangent != rightKey.inTangent
+                    || leftKey.outTangent != rightKey.outTangent
+                    || leftKey.inWeight != rightKey.inWeight
+                    || leftKey.outWeight != rightKey.outWeight
+                    || leftKey.weightedMode != rightKey.weightedMode)
+                    return false;
+            }
+            return true;
+        }
+
+        // Enum.IsDefined boxes its value, and a build checks these every time.
+        public static bool IsDefined(EPathCurveType value)
+        {
+            return value >= EPathCurveType.Linear && value <= EPathCurveType.SplineInterpolatingCentripetal;
+        }
+
+        public static bool IsDefined(EPathMoveType value)
+        {
+            return value == EPathMoveType.TimeBased || value == EPathMoveType.SpeedBased;
+        }
+
         /// <summary>A curve with at least one key, for blends.</summary>
         public static bool IsUsableCurve(AnimationCurve curve)
         {

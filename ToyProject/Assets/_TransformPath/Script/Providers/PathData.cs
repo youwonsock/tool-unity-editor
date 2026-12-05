@@ -34,6 +34,8 @@ namespace Common.TransformPath
         [NonSerialized] private PathPolyline _polyline;
         [NonSerialized] private PathMovementSettings _movement;
         [NonSerialized] private PathRuntimeEvent[] _events = Array.Empty<PathRuntimeEvent>();
+        // The same events in authoring order, to compare the authored list against.
+        [NonSerialized] private PathRuntimeEvent[] _authoredEvents;
         [NonSerialized] private bool _failed;
         // Positions from SetControlPoints take the place of _pathPoints until SetPathPoints.
         [NonSerialized] private List<Vector3> _runtimePoints;
@@ -60,7 +62,7 @@ namespace Common.TransformPath
             get => _curveType;
             set
             {
-                if (!Enum.IsDefined(typeof(EPathCurveType), value))
+                if (!PathValueUtility.IsDefined(value))
                     throw new ArgumentOutOfRangeException(nameof(value));
                 if (_curveType == value)
                     return;
@@ -266,30 +268,35 @@ namespace Common.TransformPath
                 error = "PathData requires at least two valid control points.";
                 return false;
             }
-            if (!Enum.IsDefined(typeof(EPathCurveType), _curveType))
+            if (!PathValueUtility.IsDefined(_curveType))
             {
                 error = "Curve type is invalid.";
                 return false;
             }
-            if (!TryBuildEvents(out PathRuntimeEvent[] events, out error))
+            if (!TryBuildEvents(out PathRuntimeEvent[] events, out PathRuntimeEvent[] authoredEvents, out error))
                 return false;
-            PathMovementSettings movement = GetAuthoringMovement();
-            if (!movement.TryValidate(out error))
+            // Each part compares the authoring with what it published before it makes
+            // anything, so a build that changes nothing allocates nothing. The published
+            // movement stands for authoring that is exactly what made it.
+            bool movementKept = _polyline != null && _movement.MatchesAuthoring(_moveType, _moveValue, _timeCurve);
+            PathMovementSettings movement = movementKept ? _movement : GetAuthoringMovement();
+            if (!movementKept && !movement.TryValidate(out error))
                 return false;
-            if (!PathGeometryUtility.TryBuild(_pointScratch, _curveType, _segmentCount, _buildBuffer,
+            // The result is the published polyline itself when the samples count as the
+            // same. Moves too small to count therefore add up against the published
+            // samples, and are published once they do.
+            if (!PathGeometryUtility.TryBuild(_pointScratch, _curveType, _segmentCount, _buildBuffer, _polyline,
                     out PathPolyline polyline, out error))
                 return false;
 
-            geometryChanged = !polyline.IsSameAs(_polyline);
+            geometryChanged = !ReferenceEquals(polyline, _polyline);
             definitionChanged = _polyline == null
-                || !movement.IsSameAs(_movement)
+                || !(movementKept || movement.IsSameAs(_movement))
                 || !PathRuntimeEvent.AreSame(_events, events);
-            // A build that counts as the same keeps the published samples, so moves
-            // too small to count add up against them and are published once they do.
-            if (geometryChanged)
-                _polyline = polyline;
+            _polyline = polyline;
             _movement = movement;
             _events = events;
+            _authoredEvents = authoredEvents;
             _failed = false;
             return true;
         }
@@ -301,6 +308,7 @@ namespace Common.TransformPath
             _polyline = null;
             _movement = default(PathMovementSettings);
             _events = Array.Empty<PathRuntimeEvent>();
+            _authoredEvents = null;
             _failed = false;
             _runtimePoints = null;
             _awoken = false;
@@ -325,11 +333,20 @@ namespace Common.TransformPath
             return points.Length;
         }
 
-        private bool TryBuildEvents(out PathRuntimeEvent[] events, out string error)
+        // Both arrays hold the same events: one sorted by position for playback, one in authoring order.
+        private bool TryBuildEvents(out PathRuntimeEvent[] events, out PathRuntimeEvent[] authoredEvents, out string error)
         {
             events = Array.Empty<PathRuntimeEvent>();
+            authoredEvents = events;
             if (_pathEvents == null || _pathEvents.Count == 0)
             {
+                error = null;
+                return true;
+            }
+            if (MatchesAuthoredEvents())
+            {
+                events = _events;
+                authoredEvents = _authoredEvents;
                 error = null;
                 return true;
             }
@@ -358,9 +375,27 @@ namespace Common.TransformPath
                     return false;
                 }
             }
+            authoredEvents = (PathRuntimeEvent[])result.Clone();
             PathRuntimeEvent.SortByPosition(result);
             events = result;
             error = null;
+            return true;
+        }
+
+        // Whether every authored entry is exactly what its published copy was made
+        // from: the same position, and an asset that still matches, delayed events
+        // included. The published events then stand as they are.
+        private bool MatchesAuthoredEvents()
+        {
+            if (_authoredEvents == null || _authoredEvents.Length != _pathEvents.Count)
+                return false;
+            for (int i = 0; i < _authoredEvents.Length; i++)
+            {
+                PathEventEntry entry = _pathEvents[i];
+                if (entry.NormalizedTime != _authoredEvents[i].NormalizedTime
+                    || !_authoredEvents[i].Definition.MatchesAuthoring(entry.EventSetting))
+                    return false;
+            }
             return true;
         }
 

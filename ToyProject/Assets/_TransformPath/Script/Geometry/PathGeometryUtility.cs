@@ -28,12 +28,15 @@ namespace Common.TransformPath
         /// Samples a curve through the control points. The caller passes at
         /// least two finite points: PathData.CopyControlPoints and
         /// SetControlPoints check them before anything reaches here.
+        /// When the samples come out as <paramref name="published"/> holds them
+        /// already, that polyline is the result and nothing is allocated.
         /// </summary>
         public static bool TryBuild(
             IReadOnlyList<Vector3> controlPoints,
             EPathCurveType curveType,
             int segmentCount,
             PathGeometryBuildBuffer buffer,
+            PathPolyline published,
             out PathPolyline result,
             out string error)
         {
@@ -73,6 +76,13 @@ namespace Common.TransformPath
             {
                 error = "Geometry generation produced too few points.";
                 return false;
+            }
+
+            if (published != null && published.IsSameAs(buffer.BuildPoints))
+            {
+                result = published;
+                error = null;
+                return true;
             }
 
             Vector3[] points = buffer.BuildPoints.ToArray();

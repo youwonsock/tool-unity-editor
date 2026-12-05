@@ -14,6 +14,8 @@ namespace Common.TransformPath
         // The default curve and its copies map time to progress one to one, so
         // neither direction needs the curve.
         private readonly bool _linearTime;
+        // Made from no curve at all, which authoring without one matches again.
+        private readonly bool _authoredWithoutCurve;
 
         public EPathMoveType MoveType { get; }
 
@@ -34,6 +36,7 @@ namespace Common.TransformPath
                     ? AnimationCurve.Linear(0f, 0f, 1f, 1f)
                     : PathValueUtility.CloneCurve(timeCurve);
             _linearTime = _timeCurve != null && IsIdentity(_timeCurve);
+            _authoredWithoutCurve = moveType == EPathMoveType.TimeBased && (timeCurve == null || timeCurve.length == 0);
         }
 
         public static PathMovementSettings Time(float duration, AnimationCurve curve = null)
@@ -94,6 +97,22 @@ namespace Common.TransformPath
                 || PathValueUtility.AreSameCurve(_timeCurve, other._timeCurve);
         }
 
+        /// <summary>
+        /// Whether these settings are exactly what the constructor makes of this
+        /// authoring, found without making them. Nothing is approximate, so settings
+        /// that passed validation stand for authoring that matches them.
+        /// </summary>
+        internal bool MatchesAuthoring(EPathMoveType moveType, float value, AnimationCurve timeCurve)
+        {
+            if (MoveType != moveType || Value != value)
+                return false;
+            if (moveType != EPathMoveType.TimeBased)
+                return true;
+            return timeCurve == null || timeCurve.length == 0
+                ? _authoredWithoutCurve
+                : !_authoredWithoutCurve && PathValueUtility.AreIdenticalCurves(_timeCurve, timeCurve);
+        }
+
         internal bool TryValidate(out string error) => TryValidate(out error, out _);
 
         /// <summary>Throws ArgumentOutOfRangeException for the mode or the value, ArgumentException for the curve.</summary>
@@ -109,7 +128,7 @@ namespace Common.TransformPath
         private bool TryValidate(out string error, out bool outOfRange)
         {
             outOfRange = true;
-            if (!Enum.IsDefined(typeof(EPathMoveType), MoveType))
+            if (!PathValueUtility.IsDefined(MoveType))
             {
                 error = "MoveType is invalid.";
                 return false;

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Common.TransformPath
@@ -51,18 +52,25 @@ namespace Common.TransformPath
             return Vector3.Lerp(_points[index], _points[index + 1], (distance - start) / length);
         }
 
-        public bool IsSameAs(PathPolyline other)
+        /// <summary>
+        /// Whether freshly generated points are these samples: as many, each one equal
+        /// as Vector3 compares them, and of the same length. The points are compared
+        /// where the builder left them, before anything is made of them.
+        /// </summary>
+        public bool IsSameAs(List<Vector3> points)
         {
-            if (other == null
-                || other._points.Length != _points.Length
-                || !Mathf.Approximately(other.Length, Length))
+            if (points.Count != _points.Length)
                 return false;
+            // Summed as the cumulative distances are, so equal points give the same length.
+            float length = 0f;
             for (int i = 0; i < _points.Length; i++)
             {
-                if (_points[i] != other._points[i])
+                if (_points[i] != points[i])
                     return false;
+                if (i > 0)
+                    length += Vector3.Distance(points[i - 1], points[i]);
             }
-            return true;
+            return Mathf.Approximately(length, Length);
         }
     }
 }
