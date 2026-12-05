@@ -190,6 +190,16 @@ namespace Common.TransformPath.Editor
             TARGETS.Cleared += PathLinkEditorUtility.ClearDuplicateWarnings;
         }
 
+        /// <summary>
+        /// One poll now, with the targets found again, instead of waiting for the Editor
+        /// update. The tests use it: hierarchy changes reach the monitor only between frames.
+        /// </summary>
+        internal static void SyncNow()
+        {
+            TARGETS.MarkDirty();
+            TARGETS.Update();
+        }
+
         // An undo that kept every segment only needs a new snapshot; one that
         // changed a segment list finds the targets again.
         private static void HandleUndoRedo(PathTrackedTargets<MultiPathData, TrackedMultiPath> targets)

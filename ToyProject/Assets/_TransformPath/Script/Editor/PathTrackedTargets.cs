@@ -55,7 +55,8 @@ namespace Common.TransformPath.Editor
         /// <summary>Optional cleanup when the domain reloads, after the list is cleared.</summary>
         public event Action Cleared;
 
-        private void Update()
+        /// <summary>One poll: finds the targets again if something marked them dirty, then syncs each.</summary>
+        internal void Update()
         {
             if (_dirty)
                 Refresh();
@@ -128,7 +129,8 @@ namespace Common.TransformPath.Editor
                 _onUndoRedo(this);
         }
 
-        private void Clear()
+        /// <summary>Stops listening and forgets every target. The domain reload calls it, and a test that made its own list.</summary>
+        internal void Clear()
         {
             PathEditorChangeMonitor.Updated -= Update;
             PathEditorChangeMonitor.StructureChanged -= MarkDirty;
