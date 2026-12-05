@@ -105,7 +105,7 @@ namespace Common.TransformPath.Editor
             PathEditorUndoUtility.RecordObjects(undoTargets, undoName);
             foreach (PathData pathData in paths)
             {
-                var child = new SerializedObject(pathData);
+                using var child = new SerializedObject(pathData);
                 child.Update();
                 PathEditorSerializationUtility.SetEnumIndex(child, PathInspectorGUI.MOVE_TYPE, (int)_presetMoveType);
                 PathEditorSerializationUtility.SetFloat(child, PathInspectorGUI.MOVE_VALUE, _presetMoveValue);

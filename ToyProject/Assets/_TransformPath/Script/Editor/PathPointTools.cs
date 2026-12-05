@@ -212,7 +212,7 @@ namespace Common.TransformPath.Editor
                 return;
 
             PathEditorUndoUtility.Record(pathData, "Set Path Points");
-            SerializedObject serializedPathData = new SerializedObject(pathData);
+            using var serializedPathData = new SerializedObject(pathData);
             SerializedProperty pathPointsProperty = serializedPathData.FindProperty("_pathPoints");
             if (pathPointsProperty == null)
                 return;

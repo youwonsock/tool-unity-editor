@@ -312,7 +312,7 @@ namespace Common.TransformPath.Tests
             groups.ApplyModifiedPropertiesWithoutUndo();
 
             // A build of this sequence would log that segment 1 has no PathData; the test fails on any error.
-            Assert.AreEqual(1, PathWaypointSyncEditorUtility.AlignAllGroups(registry, 1e-6f));
+            Assert.AreEqual(1, PathWaypointSyncEditorUtility.AlignAllGroups(registry));
             Assert.AreEqual(path.PathPoints[0].position, outside.position);
         }
 

@@ -411,5 +411,41 @@ namespace Common.TransformPath.Tests
             Assert.AreEqual(new Vector3(10f, 0f, 0f), End(first).position);
             Assert.AreEqual(new Vector3(10f, 0f, 0f), newStart.position);
         }
+
+        [Test]
+        public void WaypointGroup_FollowsItsMovedMember_WhateverPathsItsPointsBelongTo()
+        {
+            // Members that are path points, on the registry's own object and outside it.
+            PathData first = PathBetween(Vector3.zero, new Vector3(10f, 0f, 0f));
+            PathData second = PathBetween(new Vector3(10f, 0f, 0f), new Vector3(20f, 0f, 0f));
+            Transform free = Point(new Vector3(10f, 0f, 0f));
+            GroupOf(End(first), Start(second), free);
+            PathWaypointSyncLinker.SyncNow();
+
+            free.position = new Vector3(10f, 4f, 0f);
+            PathWaypointSyncLinker.SyncNow();
+
+            Assert.AreEqual(new Vector3(10f, 4f, 0f), End(first).position);
+            Assert.AreEqual(new Vector3(10f, 4f, 0f), Start(second).position);
+        }
+
+        [Test]
+        public void SamePathTwiceInARow_IsSkippedWithOneWarning()
+        {
+            PathData first = PathBetween(Vector3.zero, new Vector3(10f, 0f, 0f));
+            PathData second = PathBetween(new Vector3(10f, 0f, 0f), new Vector3(20f, 0f, 0f));
+            SequenceOf(first, first, second);
+
+            UnityEngine.TestTools.LogAssert.Expect(LogType.Warning,
+                new System.Text.RegularExpressions.Regex("segments 0 and 1 use the same PathData"));
+            MultiPathAutoLinker.SyncNow();
+            MultiPathAutoLinker.SyncNow();
+            End(first).position = new Vector3(10f, 0f, 2f);
+            MultiPathAutoLinker.SyncNow();
+
+            // The repeat has no joint; the joint after it still links.
+            Assert.AreEqual(new Vector3(10f, 0f, 2f), Start(second).position);
+            UnityEngine.TestTools.LogAssert.NoUnexpectedReceived();
+        }
     }
 }

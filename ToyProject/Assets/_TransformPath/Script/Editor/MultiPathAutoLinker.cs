@@ -12,9 +12,6 @@ namespace Common.TransformPath.Editor
     [InitializeOnLoad]
     internal static class MultiPathAutoLinker
     {
-        private const float POSITION_SYNC_EPSILON_SQR =
-            PathLinkEditorUtility.POSITION_SYNC_EPSILON_SQR;
-
         private sealed class TrackedMultiPath : IPathTrackedTarget
         {
             private readonly List<PathData> _pathDatas = new List<PathData>();
@@ -135,8 +132,7 @@ namespace Common.TransformPath.Editor
                     previousEnd,
                     currentStart,
                     _snapshot.GetPosition(index - 1, _pathPoints[index - 1].Count - 1),
-                    _snapshot.GetPosition(index, 0),
-                    POSITION_SYNC_EPSILON_SQR);
+                    _snapshot.GetPosition(index, 0));
             }
         }
 

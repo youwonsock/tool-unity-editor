@@ -32,6 +32,8 @@ namespace Common.TransformPath.Editor
         private readonly Func<Object, bool> _isDefinition;
         private readonly Action<PathTrackedTargets<TTarget, TTracked>> _onUndoRedo;
         private bool _dirty = true;
+        // A property of a tracked object changed: what each target refers to may differ, the targets do not.
+        private bool _stale;
 
         public PathTrackedTargets(
             Func<TTarget, TTracked> create,
@@ -60,6 +62,9 @@ namespace Common.TransformPath.Editor
         {
             if (_dirty)
                 Refresh();
+            else if (_stale)
+                RefreshTracked();
+            _stale = false;
 
             bool syncedAny = false;
             for (int i = _tracked.Count - 1; i >= 0; i--)
@@ -96,6 +101,17 @@ namespace Common.TransformPath.Editor
             _dirty = false;
         }
 
+        // The targets as they are, each read again. Adding or removing a component is a
+        // structure change and comes through Refresh, which finds the targets anew.
+        private void RefreshTracked()
+        {
+            for (int i = 0; i < _tracked.Count; i++)
+            {
+                if (_tracked[i].IsAlive)
+                    _tracked[i].RefreshReferences();
+            }
+        }
+
         private void Track(TTarget[] targets)
         {
             for (int i = 0; i < targets.Length; i++)
@@ -123,7 +139,7 @@ namespace Common.TransformPath.Editor
         private void HandleDefinitionChanged(Object changedObject)
         {
             if (_isDefinition(changedObject))
-                MarkDirty();
+                _stale = true;
         }
 
         private void HandleUndoRedo()

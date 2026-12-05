@@ -25,7 +25,7 @@ namespace Common.TransformPath.Editor
             PathEditorUndoUtility.RecordObjects(paths.ToArray(), "Apply MultiPath drawing settings");
             for (int i = 0; i < paths.Count; i++)
             {
-                var serializedPath = new SerializedObject(paths[i]);
+                using var serializedPath = new SerializedObject(paths[i]);
                 serializedPath.Update();
                 PathEditorSerializationUtility.SetFloat(serializedPath, LINE_WIDTH_PROPERTY, template.LineWidth);
                 PathEditorSerializationUtility.SetFloat(serializedPath, POINT_SIZE_PROPERTY, template.PointSize);
@@ -49,7 +49,7 @@ namespace Common.TransformPath.Editor
             for (int i = 0; i < paths.Count; i++)
             {
                 float hue = (i * GOLDEN_RATIO_CONJUGATE) % 1f;
-                var serializedPath = new SerializedObject(paths[i]);
+                using var serializedPath = new SerializedObject(paths[i]);
                 serializedPath.Update();
                 SerializedProperty colorProperty = serializedPath.FindProperty(PATH_COLOR_PROPERTY);
                 if (colorProperty != null)

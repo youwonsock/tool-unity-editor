@@ -10,11 +10,11 @@ namespace Common.TransformPath.Editor
     /// <summary>Shared edit-mode joint sync helpers for MultiPath path linking.</summary>
     internal static class PathLinkEditorUtility
     {
-        public const float POSITION_SYNC_EPSILON_SQR = 0.000001f;
         private const string SYNC_PATH_POINT_UNDO = "Sync Path Point";
         private const string SYNC_PATH_POINTS_UNDO = "Sync Path Points";
 
-        private static readonly HashSet<string> DUPLICATE_WARNINGS = new HashSet<string>();
+        // One key per sequence and segment. A number, because the linker asks on every poll while the repeat is there.
+        private static readonly HashSet<long> DUPLICATE_WARNINGS = new HashSet<long>();
         private static readonly Transform[] JointPoints = new Transform[2];
         private static readonly Vector3[] JointSnapshots = new Vector3[2];
 
@@ -43,8 +43,7 @@ namespace Common.TransformPath.Editor
             Transform previousEnd,
             Transform currentStart,
             Vector3 previousEndSnapshot,
-            Vector3 currentStartSnapshot,
-            float epsilonSqr)
+            Vector3 currentStartSnapshot)
         {
             if (previous == null || current == null || previousEnd == null || currentStart == null)
                 return false;
@@ -53,13 +52,8 @@ namespace Common.TransformPath.Editor
             JointPoints[1] = previousEnd;
             JointSnapshots[0] = currentStartSnapshot;
             JointSnapshots[1] = previousEndSnapshot;
-            int source = PathPointSync.FindMovedSource(JointPoints, JointSnapshots, epsilonSqr);
-            if (source < 0)
-                return false;
-            if (PathPointSync.AlignTo(JointPoints, JointPoints[source], epsilonSqr, SYNC_PATH_POINT_UNDO) == 0)
-                return false;
-            PathEditorUndoUtility.MarkDirty(source == 0 ? previous : current);
-            return true;
+            int source = PathPointSync.FindMovedSource(JointPoints, JointSnapshots);
+            return source >= 0 && PathPointSync.AlignTo(JointPoints, JointPoints[source], SYNC_PATH_POINT_UNDO) > 0;
         }
 
         /// <summary>Moves the start of <paramref name="current"/> onto the end of <paramref name="previous"/>.</summary>
@@ -67,16 +61,14 @@ namespace Common.TransformPath.Editor
             PathData previous,
             PathData current,
             Transform previousEnd,
-            Transform currentStart,
-            float epsilonSqr)
+            Transform currentStart)
         {
             if (previous == null || current == null || previousEnd == null || currentStart == null)
                 return false;
-            if ((currentStart.position - previousEnd.position).sqrMagnitude <= epsilonSqr)
+            if ((currentStart.position - previousEnd.position).sqrMagnitude <= PathPointSync.SAME_POSITION_SQR)
                 return false;
 
             PathPointSync.MovePoint(currentStart, previousEnd.position, SYNC_PATH_POINTS_UNDO);
-            PathEditorUndoUtility.MarkDirty(current);
             return true;
         }
 
@@ -115,7 +107,7 @@ namespace Common.TransformPath.Editor
 
         public static bool AlignJoint(int index, PathData previous, PathData current, Transform previousEnd, Transform currentStart)
         {
-            return TryAlignStartToEnd(previous, current, previousEnd, currentStart, POSITION_SYNC_EPSILON_SQR);
+            return TryAlignStartToEnd(previous, current, previousEnd, currentStart);
         }
 
         private static void WarnDuplicateLink(MultiPathData multiPathData, int segmentIndex)
@@ -123,7 +115,7 @@ namespace Common.TransformPath.Editor
             if (multiPathData == null)
                 return;
 
-            string key = $"{multiPathData.GetInstanceID()}:{segmentIndex}";
+            long key = ((long)multiPathData.GetInstanceID() << 32) | (uint)segmentIndex;
             if (!DUPLICATE_WARNINGS.Add(key))
                 return;
 

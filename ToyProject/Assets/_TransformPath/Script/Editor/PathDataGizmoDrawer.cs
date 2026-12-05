@@ -12,9 +12,19 @@ namespace Common.TransformPath.Editor
         private const float SAMPLE_LABEL_OFFSET = 0.5f;
 
         private static readonly List<Vector3> CONTROL_POINTS = new List<Vector3>();
+        // "P0", "P1", ... and "S0", "S1", ...: drawn for every point of every path on every repaint.
+        private static readonly List<string> POINT_LABELS = new List<string>();
+        private static readonly List<string> SAMPLE_LABELS = new List<string>();
         private static GUIStyle _pointLabelStyle;
         private static GUIStyle _sampleLabelStyle;
         private static GUIStyle _eventLabelStyle;
+
+        private static string Label(List<string> labels, char prefix, int index)
+        {
+            while (labels.Count <= index)
+                labels.Add(prefix + labels.Count.ToString());
+            return labels[index];
+        }
 
         [DrawGizmo(GizmoType.Selected | GizmoType.NonSelected)]
         private static void DrawPath(PathData pathData, GizmoType gizmoType)
@@ -71,7 +81,7 @@ namespace Common.TransformPath.Editor
                 if (!PathValueUtility.IsFinite(points[i]))
                     continue;
                 Gizmos.DrawSphere(points[i], pointSize);
-                Handles.Label(points[i] + Vector3.up * 0.3f, $"P{i}", labelStyle);
+                Handles.Label(points[i] + Vector3.up * 0.3f, Label(POINT_LABELS, 'P', i), labelStyle);
             }
         }
 
@@ -129,7 +139,7 @@ namespace Common.TransformPath.Editor
 
                 Vector3 samplePoint = preview.Sample(normalizedTime);
                 Gizmos.DrawSphere(samplePoint, size);
-                Handles.Label(samplePoint + Vector3.up * SAMPLE_LABEL_OFFSET, $"S{i}", labelStyle);
+                Handles.Label(samplePoint + Vector3.up * SAMPLE_LABEL_OFFSET, Label(SAMPLE_LABELS, 'S', i), labelStyle);
             }
         }
 
