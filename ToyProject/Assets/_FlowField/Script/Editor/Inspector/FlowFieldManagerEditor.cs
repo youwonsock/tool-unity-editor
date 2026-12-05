@@ -21,11 +21,34 @@ namespace Common.FlowField.Editor
         private void OnEnable()
         {
             Open.Add(this);
+            ReadOwnerId();
+            EditorSceneManager.sceneSaved += OnSceneSaved;
+        }
+
+        private void OnDisable()
+        {
+            EditorSceneManager.sceneSaved -= OnSceneSaved;
+            Open.Remove(this);
+        }
+
+        // A Manager of a scene that was never saved has no id until the
+        // scene is saved; an Inspector open across that save reads it then.
+        private void OnSceneSaved(UnityEngine.SceneManagement.Scene scene)
+        {
+            ReadOwnerId();
+            Repaint();
+        }
+
+        private void ReadOwnerId()
+        {
+            if (target == null)
+            {
+                _ownerId = null;
+                return;
+            }
             GlobalObjectId id = GlobalObjectId.GetGlobalObjectIdSlow(target);
             _ownerId = id.targetObjectId != 0 ? id.ToString() : null;
         }
-
-        private void OnDisable() => Open.Remove(this);
 
         internal static void RepaintOpen()
         {
@@ -90,14 +113,16 @@ namespace Common.FlowField.Editor
             // Bakes change Assets and the scene, so Play Mode keeps them off.
             bool disableBakeActions = FlowFieldBakeEditor.IsBaking || exceedsCellLimit || Application.isPlaying;
             // The status above already shows why these settings cannot bake.
-            bool disableBake = !OffersBake(manager, exceedsCellLimit);
+            // Saved means the scene has a path and this Manager has an id in
+            // it: the bake asset lies next to the scene and records that id.
+            bool saved = FlowFieldBakeAssetUtility.IsInSavedScene(manager) && _ownerId != null;
+            bool disableBake = !OffersBake(manager, exceedsCellLimit, saved);
             if (FlowFieldBakeModes.UsesBakeAsset(manager.BakeMode))
             {
                 if (Application.isPlaying)
                     EditorGUILayout.HelpBox("Bake and Clear Bake run in Edit Mode.", MessageType.None);
-                // The bake asset lies next to the scene, so an unsaved scene
-                // has nowhere to put it; say so before the bake computes anything.
-                else if (!FlowFieldBakeAssetUtility.IsInSavedScene(manager))
+                // Say so before the bake is asked for: it would refuse.
+                else if (!saved)
                     EditorGUILayout.HelpBox(FlowFieldBakeAssetUtility.UnsavedSceneMessage, MessageType.Warning);
                 if (manager.BakeMode == FlowFieldBakeMode.BakedBase)
                     EditorGUILayout.HelpBox(
@@ -342,15 +367,16 @@ namespace Common.FlowField.Editor
         /// <summary>
         /// Whether the Bake button is enabled: no bake runs, the Editor is in
         /// Edit Mode, the grid is within the cell limit, the settings pass the
-        /// check a bake makes before it starts, and the scene is saved, so the
-        /// asset has a place next to it.
+        /// check a bake makes before it starts, and the Manager is saved in
+        /// its scene (<see cref="FlowFieldBakeAssetUtility.IsSavedInScene"/>;
+        /// the Inspector passes what it read when the scene was last saved).
         /// </summary>
-        internal static bool OffersBake(FlowFieldManager manager, bool exceedsCellLimit)
+        internal static bool OffersBake(FlowFieldManager manager, bool exceedsCellLimit, bool savedInScene)
             => !FlowFieldBakeEditor.IsBaking
                 && !exceedsCellLimit
                 && !Application.isPlaying
-                && manager.TryValidateBakeSettings(out _)
-                && FlowFieldBakeAssetUtility.IsInSavedScene(manager);
+                && savedInScene
+                && manager.TryValidateBakeSettings(out _);
 
         private static void DrawBakeStatus(FlowFieldManager manager)
         {

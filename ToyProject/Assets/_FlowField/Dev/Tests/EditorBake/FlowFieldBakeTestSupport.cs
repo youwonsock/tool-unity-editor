@@ -89,6 +89,17 @@ namespace Common.FlowField.Tests
             }
         }
 
+        /// <summary>
+        /// Runs the scheduled queue once, as the Editor would before its next
+        /// update, and checks that a bake is now under way.
+        /// </summary>
+        internal static void StartScheduledBake()
+        {
+            RunDelayCalls();
+            Assert.That(FlowFieldBakeEditor.IsBaking, Is.True, "No bake started.");
+            Assert.That(FlowFieldBakeEditor.ProgressLabel, Does.StartWith("Baking"), "No bake is under way.");
+        }
+
         private static void RunDelayCalls()
         {
             EditorApplication.CallbackFunction pending = EditorApplication.delayCall;

@@ -182,6 +182,16 @@ namespace Common.FlowField.Editor
                 && manager.gameObject.scene.IsValid()
                 && !string.IsNullOrEmpty(manager.gameObject.scene.path);
 
+        /// <summary>
+        /// Whether a bake can name this Manager as an asset's owner: its scene
+        /// has a path and the Manager has an id in it, which is what
+        /// <see cref="OwnerId"/> asks. A Manager added to a saved scene has
+        /// its id at once; one in a scene that was never saved has none.
+        /// The id lookup is slow, so an Inspector keeps the answer.
+        /// </summary>
+        internal static bool IsSavedInScene(FlowFieldManager manager)
+            => IsInSavedScene(manager) && GlobalObjectId.GetGlobalObjectIdSlow(manager).targetObjectId != 0;
+
         internal const string UnsavedSceneMessage = "Save the scene before baking.";
 
         private static void ValidateFileName(string value)

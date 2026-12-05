@@ -62,12 +62,25 @@ namespace Common.FlowField.Tests
         {
             FlowFieldManager manager = FlowFieldBakeTestSupport.OpenBakeCopy(FlowFieldPlayScene.SampleScene);
             Assert.That(FlowFieldBakeEditor.TryValidateBakeTarget(manager, out string savedReason), Is.True, savedReason);
-            Assert.That(FlowFieldManagerEditor.OffersBake(manager, exceedsCellLimit: false), Is.True,
-                "The Inspector offers Bake for a Manager of a saved scene.");
+            Assert.That(FlowFieldBakeAssetUtility.IsSavedInScene(manager), Is.True);
+            Assert.That(FlowFieldManagerEditor.OffersBake(manager, exceedsCellLimit: false, savedInScene: true), Is.True,
+                "The Inspector offers Bake for a Manager saved in its scene.");
+
+            // A Manager added to the saved scene can bake before the scene is
+            // saved again: Unity gives it its id in the scene at once, so the
+            // Inspector and the bake agree that it has a place to bake to.
+            FlowFieldManager added = Object.Instantiate(manager.gameObject).GetComponent<FlowFieldManager>();
+            Assert.That(FlowFieldBakeAssetUtility.IsSavedInScene(added), Is.True);
+            Assert.That(FlowFieldBakeEditor.TryValidateBakeTarget(added, out string addedReason), Is.True, addedReason);
+            Assert.That(FlowFieldManagerEditor.OffersBake(added, exceedsCellLimit: false,
+                FlowFieldBakeAssetUtility.IsSavedInScene(added)), Is.True);
+            Object.DestroyImmediate(added.gameObject);
             Scene unsaved = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
             SceneManager.MoveGameObjectToScene(manager.transform.root.gameObject, unsaved);
             Assert.That(manager.TryValidateBakeSettings(out string settingsReason), Is.True, settingsReason);
-            Assert.That(FlowFieldManagerEditor.OffersBake(manager, exceedsCellLimit: false), Is.False,
+            Assert.That(FlowFieldBakeAssetUtility.IsSavedInScene(manager), Is.False);
+            Assert.That(FlowFieldManagerEditor.OffersBake(manager, exceedsCellLimit: false,
+                FlowFieldBakeAssetUtility.IsSavedInScene(manager)), Is.False,
                 "The Inspector's Bake button stays off while the scene has no path.");
 
             LogAssert.Expect(LogType.Exception, new Regex(Regex.Escape(
@@ -89,7 +102,9 @@ namespace Common.FlowField.Tests
 
             FlowFieldBakeEditor.ScheduleBake(first);
             FlowFieldBakeEditor.ScheduleBake(second);
-            Assert.That(FlowFieldBakeEditor.IsBaking, Is.True);
+            // The first Manager's bake is under way and the second waits in
+            // the queue: the cancel has a running bake to stop.
+            FlowFieldBakeTestSupport.StartScheduledBake();
             FlowFieldBakeEditor.CancelBake();
             Assert.That(FlowFieldBakeEditor.IsBaking, Is.False, "Cancel must stop the queue.");
             // Whatever a cancelled bake left pending runs out without starting the next one.
