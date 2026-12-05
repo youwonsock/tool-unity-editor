@@ -15,7 +15,7 @@ namespace Common.FlowField.Tests
     /// (every Collider) alike. Only a cell whose own query reaches the cap
     /// faults the session, and the fault names that cell.
     /// </summary>
-    [TestFixture, Category("Obstacles")]
+    [TestFixture, Category("Obstacles"), Category(FlowFieldTestCategories.Fast)]
     internal sealed class ObstacleOverlapCapTests
     {
         private const int GroundLayer = 8;

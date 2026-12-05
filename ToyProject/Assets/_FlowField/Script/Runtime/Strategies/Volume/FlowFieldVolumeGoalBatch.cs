@@ -12,7 +12,6 @@ namespace Common.FlowField
         // A world Goal's portal arrays, sized with the grid.
         internal int[] PortalDirections = System.Array.Empty<int>();
         internal int[] PortalCosts = System.Array.Empty<int>();
-        internal float[] PortalHeights = System.Array.Empty<float>();
 
         internal void ResizePortals(int count)
         {
@@ -20,7 +19,6 @@ namespace Common.FlowField
                 return;
             PortalDirections = new int[count];
             PortalCosts = new int[count];
-            PortalHeights = new float[count];
         }
     }
 

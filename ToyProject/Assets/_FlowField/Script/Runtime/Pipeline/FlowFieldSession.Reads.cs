@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -20,6 +21,46 @@ namespace Common.FlowField
 
         internal bool TrySample(Vector3 worldPosition, out FlowFieldSample sample)
             => TrySampleStatus(worldPosition, out sample) == FlowFieldSampleStatus.Sampled;
+
+        /// <summary>
+        /// <see cref="TrySample"/> for many positions in one call: what is the
+        /// same for all of them (whether a field answers, the latest cells,
+        /// the cell view) is found once. Each position gets the sample
+        /// TrySample gives it, and <paramref name="sampled"/> what TrySample
+        /// returns for it. Returns how many were sampled.
+        /// </summary>
+        internal int TrySampleMany(ReadOnlySpan<Vector3> positions, Span<FlowFieldSample> samples, Span<bool> sampled)
+        {
+            CheckBatch(positions.Length, samples.Length, sampled.Length);
+            if (!IsReady)
+                return FlowFieldSampler.SampleNone(positions.Length, samples, sampled);
+            return FlowFieldSampler.SampleMany(_builder.PublishedField, positions, Safety, _builder.LatestCells, samples, sampled);
+        }
+
+        /// <summary><see cref="TrySampleGoal"/> for many positions; see <see cref="TrySampleMany"/>.</summary>
+        internal int TrySampleGoalMany(int id, ReadOnlySpan<Vector3> positions, Span<FlowFieldSample> samples, Span<bool> sampled)
+        {
+            CheckBatch(positions.Length, samples.Length, sampled.Length);
+            FlowFieldField field = GoalField(id);
+            if (field == null)
+                return FlowFieldSampler.SampleNone(positions.Length, samples, sampled);
+            return Goals.Find(id)?.Seeds != null && Stitch != null
+                ? FlowFieldSampler.SampleManyStitched(field, positions, Safety, GoalCells(), Stitch, samples, sampled)
+                : FlowFieldSampler.SampleMany(field, positions, Safety, GoalCells(), samples, sampled);
+        }
+
+        /// <summary>
+        /// A batch read's results need an entry for every position; a Manager
+        /// with no session checks this too, so a short span fails the same way
+        /// whatever the state.
+        /// </summary>
+        internal static void CheckBatch(int positions, int samples, int sampled)
+        {
+            if (samples < positions)
+                throw new ArgumentException("The samples span is shorter than the positions.", nameof(samples));
+            if (sampled < positions)
+                throw new ArgumentException("The sampled span is shorter than the positions.", nameof(sampled));
+        }
 
         internal FlowFieldSample Sample(Vector3 worldPosition)
         {

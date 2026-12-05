@@ -28,6 +28,7 @@ namespace Common.FlowField.Tests
         internal static IEnumerator Enter(string scenePath, FlowFieldBakeMode bakeMode)
         {
             Assert.That(EditorApplication.isPlaying, Is.False, "A test entered Play Mode twice.");
+            AssertEnterPlayModeOptions();
             EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
             SetBakeMode(bakeMode);
             Assert.That(EditorUtility.scriptCompilationFailed, Is.False, "Scripts do not compile.");
@@ -42,6 +43,18 @@ namespace Common.FlowField.Tests
             // The sample controllers set their first Goal once the Manager is
             // Ready; settling once more lets that land before a test acts.
             yield return WaitUntilSettled(1f);
+        }
+
+        /// <summary>
+        /// Every test that enters Play Mode itself checks this first: with a
+        /// domain or scene reload the test would not survive the transition,
+        /// and it would fail later with nothing that names the cause.
+        /// </summary>
+        internal static void AssertEnterPlayModeOptions()
+        {
+            const EnterPlayModeOptions noReload = EnterPlayModeOptions.DisableDomainReload | EnterPlayModeOptions.DisableSceneReload;
+            Assert.That(EditorSettings.enterPlayModeOptionsEnabled && (EditorSettings.enterPlayModeOptions & noReload) == noReload,
+                Is.True, "These tests need Enter Play Mode Options with domain and scene reload off, as the project sets.");
         }
 
         /// <summary>Sets every Manager's serialized Bake Mode, inactive ones included, without saving.</summary>

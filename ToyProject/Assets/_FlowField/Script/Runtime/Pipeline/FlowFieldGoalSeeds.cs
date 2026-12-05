@@ -92,7 +92,8 @@ namespace Common.FlowField
         /// <summary>
         /// The per-cell portal arrays a solve reads: for each cell the cheapest
         /// seed that leads across the border, its cost and its height, or
-        /// <see cref="NoDirection"/>.
+        /// <see cref="NoDirection"/>. Volume3D reads no heights and passes
+        /// null for them.
         /// </summary>
         internal void FillPortals(int[] directions, int[] costs, float[] heights)
         {
@@ -100,7 +101,8 @@ namespace Common.FlowField
             {
                 directions[i] = NoDirection;
                 costs[i] = int.MaxValue;
-                heights[i] = 0f;
+                if (heights != null)
+                    heights[i] = 0f;
             }
             for (int i = 0; i < Count; i++)
             {
@@ -109,7 +111,8 @@ namespace Common.FlowField
                     continue;
                 directions[cell] = Directions[i];
                 costs[cell] = Costs[i];
-                heights[cell] = Heights[i];
+                if (heights != null)
+                    heights[cell] = Heights[i];
             }
         }
     }

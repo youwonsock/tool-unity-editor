@@ -15,7 +15,7 @@ namespace Common.FlowField.Tests
     /// Seeds with no cell stop every cell, and a batch begun from seeds with
     /// a cell before them publishes nothing.
     /// </summary>
-    [TestFixture, Category("World")]
+    [TestFixture, Category("World"), Category(FlowFieldTestCategories.Fast)]
     internal sealed class SeededGoalTests
     {
         private readonly FlowFieldTestLog _log = new FlowFieldTestLog();

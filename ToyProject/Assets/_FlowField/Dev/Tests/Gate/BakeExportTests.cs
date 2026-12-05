@@ -9,7 +9,7 @@ namespace Common.FlowField.Tests
     /// an asset, gives exactly the committed Bake Asset (apart from its name,
     /// revision and owner). A change to what a bake computes or saves fails here.
     /// </summary>
-    [TestFixture, Category("Gate")]
+    [TestFixture, Category("Gate"), Category(FlowFieldTestCategories.Fast)]
     internal sealed class BakeExportTests
     {
         [TearDown]

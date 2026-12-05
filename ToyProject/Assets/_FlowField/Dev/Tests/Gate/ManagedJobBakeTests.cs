@@ -17,7 +17,7 @@ namespace Common.FlowField.Tests
     /// it. The switch is the job system's own, which Burst's saved Editor
     /// options do not record.
     /// </summary>
-    [TestFixture, Category("Gate")]
+    [TestFixture, Category("Gate"), Category(FlowFieldTestCategories.Fast)]
     internal sealed class ManagedJobBakeTests
     {
         private static bool s_probeRanManaged;

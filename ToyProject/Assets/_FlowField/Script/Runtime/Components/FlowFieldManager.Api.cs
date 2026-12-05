@@ -34,6 +34,36 @@ namespace Common.FlowField
         }
 
         /// <inheritdoc/>
+        public int TrySampleMany(ReadOnlySpan<Vector3> worldPositions, Span<FlowFieldSample> samples, Span<bool> sampled)
+        {
+            FlowFieldSession session = ActiveSession;
+            return session != null
+                ? session.TrySampleMany(worldPositions, samples, sampled)
+                : SampleNone(worldPositions.Length, samples, sampled);
+        }
+
+        /// <inheritdoc/>
+        public int TrySampleMany(
+            ReadOnlySpan<Vector3> worldPositions,
+            FlowFieldGoalHandle goal,
+            Span<FlowFieldSample> samples,
+            Span<bool> sampled)
+        {
+            FlowFieldSession session = ActiveSession;
+            return goal.IsValid && session != null
+                ? session.TrySampleGoalMany(goal.Id, worldPositions, samples, sampled)
+                : SampleNone(worldPositions.Length, samples, sampled);
+        }
+
+        // No session, Goal or agent type answers: every position stops, after
+        // the same check of the spans a session makes.
+        private static int SampleNone(int count, Span<FlowFieldSample> samples, Span<bool> sampled)
+        {
+            FlowFieldSession.CheckBatch(count, samples.Length, sampled.Length);
+            return FlowFieldSampler.SampleNone(count, samples, sampled);
+        }
+
+        /// <inheritdoc/>
         public FlowFieldClampResult ClampPositionToGrid(Vector3 worldPosition)
         {
             ThrowIfLifecycleUnavailable();

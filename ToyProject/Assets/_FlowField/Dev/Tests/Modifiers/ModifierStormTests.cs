@@ -15,7 +15,7 @@ namespace Common.FlowField.Tests
     /// Modifier registered or not by the seed, the field must equal a fresh
     /// session's.
     /// </summary>
-    [TestFixture, Category("Modifiers")]
+    [TestFixture, Category("Modifiers"), Category(FlowFieldTestCategories.Fast)]
     internal sealed class ModifierStormTests
     {
         private const int Steps = 30;

@@ -99,7 +99,7 @@ namespace Common.FlowField
                 if (entry.Seeds != null)
                 {
                     scratch.ResizePortals(request.Grid.CellCount);
-                    entry.Seeds.FillPortals(scratch.PortalDirections, scratch.PortalCosts, scratch.PortalHeights);
+                    entry.Seeds.FillPortals(scratch.PortalDirections, scratch.PortalCosts, null);
                     build.Seeds = entry.Seeds;
                     build.PortalDirections = scratch.PortalDirections;
                     build.PortalCosts = scratch.PortalCosts;

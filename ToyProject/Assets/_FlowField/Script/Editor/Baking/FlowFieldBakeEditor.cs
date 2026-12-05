@@ -22,6 +22,13 @@ namespace Common.FlowField.Editor
         private static Action _cancel;
         private static string _progressLabel = string.Empty;
 
+        /// <summary>
+        /// Shows the bake's progress window (title, label, progress) and
+        /// returns true once the user has pressed its Cancel. The Editor-only
+        /// tests replace it to press Cancel without a window.
+        /// </summary>
+        internal static Func<string, string, float, bool> ShowProgress = EditorUtility.DisplayCancelableProgressBar;
+
         // Bakes and Clear Bake change Assets and the scene, so they run in Edit Mode only.
         private static bool RefuseInPlayMode(UnityEngine.Object context)
         {
@@ -97,7 +104,7 @@ namespace Common.FlowField.Editor
             }
             if (_isBaking)
             {
-                // latest-wins for a repeated request of the same Manager
+                // A Manager already waiting in the queue is not queued twice.
                 int instanceId = manager.GetInstanceID();
                 if (!BakeQueue.Contains(instanceId))
                     BakeQueue.Enqueue(instanceId);
@@ -174,6 +181,9 @@ namespace Common.FlowField.Editor
             // replace a working asset.
             if (!manager.TryValidateBakeSettings(out string reason))
                 throw new InvalidOperationException($"FlowField Bake did not start: {reason}");
+            // Where the save would refuse to write, the bake does not run first.
+            if (!TryValidateBakeTarget(manager, out reason))
+                throw new InvalidOperationException($"FlowField Bake did not start: {reason}");
 
             if (manager.SpaceMode == FlowFieldSpaceMode.Volume3D)
             {
@@ -209,7 +219,7 @@ namespace Common.FlowField.Editor
         {
             groundScan.Step(2.0);
             _progressLabel = $"Baking Surface {groundScan.Progress:P0}";
-            if (EditorUtility.DisplayCancelableProgressBar(
+            if (ShowProgress(
                     "FlowField Bake",
                     _progressLabel,
                     groundScan.Progress))
@@ -221,7 +231,7 @@ namespace Common.FlowField.Editor
             if (groundScan.Status == FlowFieldSurfaceGroundScanStatus.Cancelled)
                 throw new OperationCanceledException();
             if (!groundScan.IsValid)
-                throw new InvalidOperationException(groundScan.Error);
+                throw new InvalidOperationException(groundScan.Error, groundScan.Failure);
 
             // The inputs are those the bake started with: a change stops it first.
             FlowFieldSession session = FlowFieldBakeService.CreateSurfaceBakeSession(
@@ -358,8 +368,10 @@ namespace Common.FlowField.Editor
                 }
                 catch (OperationCanceledException)
                 {
+                    // Cancel in the progress window means what the Inspector's
+                    // Cancel Bake means: this bake and every queued one stop.
                     Debug.Log($"[FlowField] {_name}: cancelled.");
-                    Stop();
+                    CancelBake();
                 }
                 catch (Exception exception)
                 {
@@ -403,6 +415,7 @@ namespace Common.FlowField.Editor
             // The stable file name ends with it: <...>_<FileSuffix>.asset.
             internal readonly string FileSuffix;
             internal readonly string PropertyPath;
+            internal readonly Type AssetType;
             internal readonly Func<FlowFieldManagerConfig, UnityEngine.Object> Assigned;
 
             internal BakeTarget(
@@ -411,6 +424,7 @@ namespace Common.FlowField.Editor
                 string label,
                 string fileSuffix,
                 string propertyPath,
+                Type assetType,
                 Func<FlowFieldManagerConfig, UnityEngine.Object> assigned)
             {
                 Snapshot = snapshot;
@@ -418,6 +432,7 @@ namespace Common.FlowField.Editor
                 Label = label;
                 FileSuffix = fileSuffix;
                 PropertyPath = propertyPath;
+                AssetType = assetType;
                 Assigned = assigned;
             }
 
@@ -431,6 +446,7 @@ namespace Common.FlowField.Editor
             "Surface2D Bake",
             "SurfaceBake",
             FlowFieldManager.PropertyNames.SurfaceBakeData,
+            typeof(FlowFieldSurfaceBakeData),
             config => config.BakeAssets.Surface);
 
         private static readonly BakeTarget VolumeTarget = new BakeTarget(
@@ -439,7 +455,24 @@ namespace Common.FlowField.Editor
             "Volume3D Bake",
             "VolumeBake",
             FlowFieldManager.PropertyNames.VolumeBakeData,
+            typeof(FlowFieldVolumeBakeData),
             config => config.BakeAssets.Volume);
+
+        /// <summary>
+        /// Whether the Manager's bake could save where it would write: see
+        /// <see cref="FlowFieldBakeAssetUtility.TryValidateTarget"/>.
+        /// </summary>
+        internal static bool TryValidateBakeTarget(FlowFieldManager manager, out string reason)
+        {
+            BakeTarget target = BakeTarget.For(manager.SpaceMode);
+            return FlowFieldBakeAssetUtility.TryValidateTarget(
+                manager,
+                target.Assigned(manager.CaptureConfig()) as FlowFieldBakeAsset,
+                target.FileSuffix,
+                target.ModeName,
+                target.AssetType,
+                out reason);
+        }
 
         private static void SaveSurfaceBake(
             FlowFieldManager manager,
@@ -567,7 +600,7 @@ namespace Common.FlowField.Editor
         {
             _progressLabel = $"Baking Surface row {row + 1}/{rowCount}";
             float progress = rowCount <= 0 ? 0f : (float)row / rowCount;
-            return !EditorUtility.DisplayCancelableProgressBar(
+            return !ShowProgress(
                 "FlowField Bake",
                 _progressLabel,
                 progress);
@@ -577,7 +610,7 @@ namespace Common.FlowField.Editor
         {
             progress = Mathf.Clamp01(progress);
             _progressLabel = $"Baking Volume3D {progress:P0}";
-            return !EditorUtility.DisplayCancelableProgressBar(
+            return !ShowProgress(
                 "FlowField Bake",
                 _progressLabel,
                 progress);

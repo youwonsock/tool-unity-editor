@@ -24,7 +24,42 @@ namespace Common.FlowField
             FlowFieldCellRect region,
             ref Collider[] overlapBuffer)
         {
-            var policy = new AnyObstaclePolicy();
+            bool[] asked = null;
+            Build(grid, surface, obstacleLayer, checkHeight, centerOffset, clearance, destination, region,
+                ref overlapBuffer, ref asked);
+        }
+
+        /// <summary>
+        /// <see cref="Build(FlowFieldGridSpace, FlowFieldSurfaceData, LayerMask, float, float, float, bool[], FlowFieldCellRect, ref Collider[])"/>
+        /// with the caller's scratch, one entry per cell, so a caller that
+        /// scans every build allocates it once. Whether a cell is blocked by
+        /// any Collider does not depend on which Collider's footprint led to
+        /// it, so each cell is queried once however many footprints hold it.
+        /// </summary>
+        public static void Build(
+            FlowFieldGridSpace grid,
+            FlowFieldSurfaceData surface,
+            LayerMask obstacleLayer,
+            float checkHeight,
+            float centerOffset,
+            float clearance,
+            bool[] destination,
+            FlowFieldCellRect region,
+            ref Collider[] overlapBuffer,
+            ref bool[] askedScratch)
+        {
+            FlowFieldSurfaceMaskArguments.ValidateTarget(grid, surface, destination);
+            if (askedScratch == null || askedScratch.Length != destination.Length)
+                askedScratch = new bool[destination.Length];
+            // Cleared before the scan, not after it: a scan that throws (one
+            // cell over the overlap limit) must not leave marks for the next.
+            FlowFieldCellRect rows = FlowFieldCellRect.Intersect(region, FlowFieldCellRect.Full(grid));
+            if (rows.IsValid)
+            {
+                for (int z = rows.MinZ; z <= rows.MaxZ; z++)
+                    Array.Clear(askedScratch, grid.ToFlatIndex(rows.MinX, z), rows.MaxX - rows.MinX + 1);
+            }
+            var policy = new AnyObstaclePolicy { Asked = askedScratch };
             Scan(
                 grid,
                 surface,
@@ -328,7 +363,7 @@ namespace Common.FlowField
                 for (int x = minX; x <= maxX; x++)
                 {
                     int index = grid.ToFlatIndex(x, z);
-                    if (!surface.IsSurfaceValid(index) || destination[index])
+                    if (!surface.IsSurfaceValid(index) || destination[index] || !policy.Asks(index))
                         continue;
 
                     Vector3 center = surface.GetCellCenter(grid, index);
@@ -341,12 +376,28 @@ namespace Common.FlowField
         private interface IObstaclePolicy
         {
             bool Accepts(Collider obstacle);
+            // False when the policy has answered for this cell in this scan
+            // and its answer is the same for every Collider.
+            bool Asks(int index);
             bool Overlaps(Vector3 center, Vector3 halfExtents, LayerMask queryLayer, Collider obstacle);
         }
 
         private struct AnyObstaclePolicy : IObstaclePolicy
         {
+            // The cells already queried in this scan. The query below names
+            // no Collider, so a cell inside several footprints would
+            // otherwise repeat the same query once for each.
+            public bool[] Asked;
+
             public bool Accepts(Collider obstacle) => obstacle != null;
+
+            public bool Asks(int index)
+            {
+                if (Asked[index])
+                    return false;
+                Asked[index] = true;
+                return true;
+            }
 
             public bool Overlaps(Vector3 center, Vector3 halfExtents, LayerMask queryLayer, Collider obstacle)
                 => Physics.CheckBox(
@@ -370,6 +421,8 @@ namespace Common.FlowField
                     && obstacle.attachedRigidbody == null
                     && !Registered.Contains(obstacle);
 
+            public bool Asks(int index) => true;
+
             public bool Overlaps(Vector3 center, Vector3 halfExtents, LayerMask queryLayer, Collider obstacle)
                 => FlowFieldOverlapUtility.OverlapsTarget(
                     center,
@@ -387,6 +440,8 @@ namespace Common.FlowField
             public Collider[] TargetBuffer;
 
             public bool Accepts(Collider obstacle) => obstacle != null;
+
+            public bool Asks(int index) => true;
 
             public bool Overlaps(Vector3 center, Vector3 halfExtents, LayerMask queryLayer, Collider obstacle)
                 => FlowFieldOverlapUtility.OverlapsSolidTarget(center, halfExtents, queryLayer, obstacle, ref TargetBuffer);

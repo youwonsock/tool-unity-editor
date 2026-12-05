@@ -103,6 +103,33 @@ namespace Common.FlowField
             return true;
         }
 
+        /// <inheritdoc/>
+        public int TrySampleMany(
+            ReadOnlySpan<Vector3> worldPositions,
+            FlowFieldAgentType type,
+            Span<FlowFieldSample> samples,
+            Span<bool> sampled)
+        {
+            FlowFieldSession session = SessionFor(type);
+            return session != null
+                ? session.TrySampleMany(worldPositions, samples, sampled)
+                : SampleNone(worldPositions.Length, samples, sampled);
+        }
+
+        /// <inheritdoc/>
+        public int TrySampleMany(
+            ReadOnlySpan<Vector3> worldPositions,
+            FlowFieldGoalHandle goal,
+            FlowFieldAgentType type,
+            Span<FlowFieldSample> samples,
+            Span<bool> sampled)
+        {
+            FlowFieldSession session = SessionFor(type);
+            return goal.IsValid && session != null
+                ? session.TrySampleGoalMany(goal.Id, worldPositions, samples, sampled)
+                : SampleNone(worldPositions.Length, samples, sampled);
+        }
+
         // The agent sessions answer only beside the active primary session.
         private FlowFieldSession SessionFor(FlowFieldAgentType type)
         {

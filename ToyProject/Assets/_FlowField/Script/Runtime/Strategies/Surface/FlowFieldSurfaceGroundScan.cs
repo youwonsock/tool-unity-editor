@@ -122,7 +122,7 @@ namespace Common.FlowField
             if (scan.Status == FlowFieldSurfaceGroundScanStatus.Cancelled)
                 throw new OperationCanceledException(scan.Error);
             if (scan.Status == FlowFieldSurfaceGroundScanStatus.Failed)
-                throw new InvalidOperationException(scan.Error);
+                throw new InvalidOperationException(scan.Error, scan.Failure);
             return scan.Result;
         }
 
@@ -240,6 +240,7 @@ namespace Common.FlowField
         private Phase _phase;
         private FlowFieldSurfaceGroundScanStatus _status;
         private string _error;
+        private Exception _failure;
         private int _cursor;
         private bool _physicsSynchronized;
         private double _millisecondsPerRay;
@@ -277,6 +278,10 @@ namespace Common.FlowField
         internal bool IsValid => _status == FlowFieldSurfaceGroundScanStatus.Complete
             && _result.IsValidFor(_cellCount);
         internal string Error => _error;
+        // What a step threw, for the InnerException of whoever reports the
+        // failure: its type and stack say where the scan failed. Null when the
+        // scan failed without one (no ground found) or did not fail.
+        internal Exception Failure => _failure;
         internal FlowFieldSurfaceGroundScanResult Result => IsValid ? _result : null;
         internal float Progress
         {
@@ -356,7 +361,7 @@ namespace Common.FlowField
             }
             catch (Exception exception)
             {
-                Fail(exception.Message);
+                Fail(exception.Message, exception);
             }
         }
 
@@ -472,10 +477,11 @@ namespace Common.FlowField
             _cursor = start + count;
         }
 
-        private void Fail(string reason)
+        private void Fail(string reason, Exception failure = null)
         {
             _phase = Phase.Complete;
             _status = FlowFieldSurfaceGroundScanStatus.Failed;
+            _failure = failure;
             _error = string.IsNullOrEmpty(reason)
                 ? "FlowField Surface Bake failed."
                 : reason;

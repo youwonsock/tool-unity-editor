@@ -201,7 +201,7 @@ namespace Common.FlowField.Samples
         {
             if (!_initialized || _manager == null)
                 return;
-            SimulateOwnedAgents(Time.fixedDeltaTime);
+            SimulateOwnedAgents(_manager, Time.fixedDeltaTime);
         }
 
         private bool SetGoal(int index)

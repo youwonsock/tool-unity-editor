@@ -146,6 +146,7 @@ namespace Common.FlowField
             FlowFieldGridSpace grid = batch.Base.Grid;
             FlowFieldSurfaceData surface = batch.Base.Scene.Surface;
             bool[] blocked = batch.Base.Agent.Blocked;
+            Vector3[] escapeDirections = null;
             for (int i = 0; i < batch.Items.Count; i++)
             {
                 FlowFieldSurfaceGoalBatch.Item item = batch.Items[i];
@@ -154,8 +155,20 @@ namespace Common.FlowField
                 Array.Copy(blocked, workspace.Blocked, grid.CellCount);
                 // The composition sends blocked cells out along the escape
                 // directions; the published field keeps none, so they are
-                // built here from the same blocked cells.
-                FlowFieldSurfaceNavigationPreparation.BuildEscapeDirections(grid, surface, workspace);
+                // built here from the same blocked cells. They follow only
+                // from those cells and the Surface, the same for every Goal
+                // of the batch, so the first workspace builds them and the
+                // others copy them. The job's Costs and Queue are scratch:
+                // every path below clears the Costs (ClearGoal) and its search
+                // writes every cell again, and a solve never touches the
+                // escape directions it is copied from.
+                if (escapeDirections == null)
+                {
+                    FlowFieldSurfaceNavigationPreparation.BuildEscapeDirections(grid, surface, workspace);
+                    escapeDirections = workspace.EscapeDirections;
+                }
+                else
+                    Array.Copy(escapeDirections, workspace.EscapeDirections, grid.CellCount);
                 if (item.Seeds != null)
                 {
                     StartSeeded(item, grid, surface, workspace);
@@ -173,6 +186,8 @@ namespace Common.FlowField
                     surface,
                     workspace,
                     item.Scratch.Tracker,
+                    // Always rebuilt, so ClearGoal always runs: the copied
+                    // escape directions above rely on it clearing the Costs.
                     forceRebuild: true);
                 if (status != FlowFieldSurfaceGoalBuildStatus.Built)
                 {

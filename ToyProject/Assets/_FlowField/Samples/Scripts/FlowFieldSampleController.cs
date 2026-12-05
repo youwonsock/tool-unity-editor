@@ -157,14 +157,8 @@ namespace Common.FlowField.Samples
             if (_manager == null)
                 return;
 
-            float deltaTime = Time.fixedDeltaTime;
-            for (int i = 0; i < Agents.Count; i++)
-            {
-                FlowFieldSampleAgent agent = Agents[i];
-                if (agent == null || !agent.IsInitialized)
-                    throw new InvalidOperationException($"FlowField agent {i} is missing or not initialized.");
-                agent.Simulate(deltaTime);
-            }
+            // One batch read for all the agents, then each steers by its own sample.
+            SimulateOwnedAgents(_manager, Time.fixedDeltaTime, throwOnMissing: true);
         }
 
         private void SpawnAgents()

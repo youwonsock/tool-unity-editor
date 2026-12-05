@@ -14,7 +14,7 @@ namespace Common.FlowField.Tests
     /// bake that ran the job as managed code differed from the committed
     /// asset. The step case pins the rule only: Mono already rounds there.
     /// </summary>
-    [TestFixture, Category("Gate")]
+    [TestFixture, Category("Gate"), Category(FlowFieldTestCategories.Fast)]
     internal sealed class SurfaceJobMathTests
     {
         [Test]

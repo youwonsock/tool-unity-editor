@@ -94,7 +94,16 @@ namespace Common.FlowField.Samples
             _provider = null;
         }
 
-        internal void Simulate(float deltaTime)
+        /// <summary>Where the agent reads the field: a controller gathers these for one batch read.</summary>
+        internal Vector3 SamplePosition => _rigidbody.position;
+
+        /// <summary>
+        /// One step with the sample the controller read for this agent at
+        /// <see cref="SamplePosition"/>, in one batch with the other agents'
+        /// (<see cref="FlowFieldSampleControllerBase"/>). A position that gave
+        /// no sample brakes, as a field that is not ready does.
+        /// </summary>
+        internal void Simulate(float deltaTime, bool sampled, in FlowFieldSample sample)
         {
             if (_isFaulted)
                 throw new InvalidOperationException("FlowFieldSampleAgent is faulted; call Release before use.", _fault);
@@ -104,9 +113,7 @@ namespace Common.FlowField.Samples
                 throw new ArgumentOutOfRangeException(nameof(deltaTime));
 
             Vector3 desiredVelocity = Vector3.zero;
-            if (_provider != null
-                && _provider.IsReady
-                && _provider.TrySample(_rigidbody.position, out FlowFieldSample sample)
+            if (sampled
                 && sample.HasCell
                 && sample.Direction.sqrMagnitude > 0.0001f)
             {

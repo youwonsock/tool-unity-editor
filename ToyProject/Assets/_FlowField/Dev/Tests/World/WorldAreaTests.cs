@@ -10,7 +10,7 @@ namespace Common.FlowField.Tests
     /// Cell Size and lattice; joined areas never overlap; touching areas know
     /// every neighbor step between their cells, and leaving forgets them.
     /// </summary>
-    [TestFixture, Category("World")]
+    [TestFixture, Category("World"), Category(FlowFieldTestCategories.Fast)]
     internal sealed class WorldAreaTests
     {
         private FlowFieldWorld _world;

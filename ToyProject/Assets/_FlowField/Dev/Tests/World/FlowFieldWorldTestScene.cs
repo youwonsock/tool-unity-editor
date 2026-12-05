@@ -22,6 +22,7 @@ namespace Common.FlowField.Tests
         internal static IEnumerator EnterEmptyPlayMode()
         {
             Assert.That(EditorApplication.isPlaying, Is.False, "A test entered Play Mode twice.");
+            FlowFieldPlayScene.AssertEnterPlayModeOptions();
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             EditorApplication.isPlaying = true;
             float deadline = Time.realtimeSinceStartup + SettleTimeoutSeconds;
