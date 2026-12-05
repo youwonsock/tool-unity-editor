@@ -5,16 +5,9 @@ namespace Common.TransformPath.Editor
 {
     internal static class PathWaypointSyncEditorUtility
     {
-        #region Constants
-
         private const string SYNC_WAYPOINT_UNDO = "Sync Waypoint Group";
 
         private static readonly List<Transform> Moved = new List<Transform>();
-
-        #endregion
-
-
-        #region Public Methods
 
         /// <summary>After a drag, the group follows the member that moved the most.</summary>
         public static bool TrySyncGroupByMovement(
@@ -173,11 +166,6 @@ namespace Common.TransformPath.Editor
                 registry);
         }
 
-        #endregion
-
-
-        #region Private Methods
-
         private static int CountValid(Transform[] members)
         {
             int count = 0;
@@ -200,7 +188,5 @@ namespace Common.TransformPath.Editor
             if (transformToPathData.TryGetValue(member, out PathData pathData) && pathData != null)
                 affectedPathDatas.Add(pathData);
         }
-
-        #endregion
     }
 }

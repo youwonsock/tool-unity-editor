@@ -12,15 +12,8 @@ namespace Common.TransformPath.Editor
     [InitializeOnLoad]
     internal static class MultiPathAutoLinker
     {
-        #region Constants
-
         private const float POSITION_SYNC_EPSILON_SQR =
             PathLinkEditorUtility.POSITION_SYNC_EPSILON_SQR;
-
-        #endregion
-
-
-        #region Inner Classes / Structs
 
         private sealed class TrackedMultiPath : IPathTrackedTarget
         {
@@ -170,21 +163,11 @@ namespace Common.TransformPath.Editor
             }
         }
 
-        #endregion
-
-
-        #region Member Variables
-
         private static readonly PathTrackedTargets<MultiPathData, TrackedMultiPath> TARGETS =
             new PathTrackedTargets<MultiPathData, TrackedMultiPath>(
                 target => new TrackedMultiPath(target),
                 changed => changed is MultiPathData || changed is PathData,
                 HandleUndoRedo);
-
-        #endregion
-
-
-        #region Private Methods
 
         static MultiPathAutoLinker()
         {
@@ -214,7 +197,5 @@ namespace Common.TransformPath.Editor
             // An undo may also add or remove a sequence.
             targets.MarkDirty();
         }
-
-        #endregion
     }
 }

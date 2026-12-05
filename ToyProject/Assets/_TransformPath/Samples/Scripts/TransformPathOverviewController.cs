@@ -19,8 +19,6 @@ namespace Common.TransformPath.Samples
     [DefaultExecutionOrder(10)]
     public sealed class TransformPathOverviewController : MonoBehaviour
     {
-        #region Member Variables
-
         [Header("Normal Path Lane")]
         [SerializeField] private PathData _pathData;
         [SerializeField] private PathFollower _pathFollower;
@@ -55,19 +53,9 @@ namespace Common.TransformPath.Samples
         private bool _completionEventsSubscribed;
         private ETransformPathShowcaseLane _activeLane = ETransformPathShowcaseLane.Normal;
 
-        #endregion
-
-
-        #region Properties
-
         public bool IsPaused => _isPaused;
         public bool QueueVisible => _queueVisible;
         public ETransformPathShowcaseLane ActiveLane => _activeLane;
-
-        #endregion
-
-
-        #region Unity Events
 
         public void Init()
         {
@@ -156,11 +144,6 @@ namespace Common.TransformPath.Samples
         {
             Release();
         }
-
-        #endregion
-
-
-        #region Public Methods
 
         public void ShowNormalLane() => SetActiveLane(ETransformPathShowcaseLane.Normal);
         public void ShowMultiPathLane() => SetActiveLane(ETransformPathShowcaseLane.MultiPath);
@@ -286,11 +269,6 @@ namespace Common.TransformPath.Samples
                     return TransformPathLaneStatus.Normal(_pathData, _pathFollower);
             }
         }
-
-        #endregion
-
-
-        #region Private Methods
 
         // Every lane but the shape lane starts here; only the selected one keeps moving.
         private void StartAllLanes()
@@ -422,7 +400,5 @@ namespace Common.TransformPath.Samples
             if (_freeCamera == null)
                 _freeCamera = FindFirstObjectByType<TransformPathFreeCamera>();
         }
-
-        #endregion
     }
 }

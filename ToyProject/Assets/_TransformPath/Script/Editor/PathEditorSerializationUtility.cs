@@ -9,15 +9,8 @@ namespace Common.TransformPath.Editor
     /// <summary>Shared SerializedProperty lookups used by TransformPath editors.</summary>
     internal static class PathEditorSerializationUtility
     {
-        #region Constants
-
         public const string SEGMENTS_PROPERTY = "_segments";
         public const string PATH_PROPERTY = "_path";
-
-        #endregion
-
-
-        #region Public Methods
 
         public static List<PathData> GetPathDatas(MultiPathData multiPathData)
         {
@@ -137,7 +130,5 @@ namespace Common.TransformPath.Editor
             if (property != null)
                 property.animationCurveValue = PathValueUtility.CloneCurve(value);
         }
-
-        #endregion
     }
 }

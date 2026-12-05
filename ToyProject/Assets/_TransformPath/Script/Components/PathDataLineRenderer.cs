@@ -15,15 +15,8 @@ namespace Common.TransformPath
     [RequireComponent(typeof(LineRenderer))]
     public sealed class PathDataLineRenderer : MonoBehaviour
     {
-        #region Constants
-
         private const float DEFAULT_LINE_WIDTH = 0.05f;
         private const int DEFAULT_SHAPE_STEPS = 128;
-
-        #endregion
-
-
-        #region Member Variables
 
         [Header("References")]
         [Tooltip("A PathData, MultiPathData or PathShapeProvider.")]
@@ -52,18 +45,8 @@ namespace Common.TransformPath
         private PathConfigurationErrorReporter _drawErrors;
         private Vector3[] _points;
 
-        #endregion
-
-
-        #region Properties
-
         /// <summary>Whether <see cref="Init"/> found its LineRenderer and its path.</summary>
         public bool IsInitialized => _isInitialized;
-
-        #endregion
-
-
-        #region Unity Events
 
         public void Init()
         {
@@ -126,11 +109,6 @@ namespace Common.TransformPath
             Release();
         }
 
-        #endregion
-
-
-        #region Public Methods
-
         /// <summary>
         /// Copies the path's current points into the LineRenderer. Hides the line while the path is not ready.
         /// </summary>
@@ -160,11 +138,6 @@ namespace Common.TransformPath
             else
                 ApplyVisibility();
         }
-
-        #endregion
-
-
-        #region Private Methods
 
         private void HandlePathChanged() => Refresh();
 
@@ -223,9 +196,6 @@ namespace Common.TransformPath
 
             _lineRenderer.enabled = enabled;
         }
-
-        #endregion
-
 
 #if UNITY_EDITOR
         private void Reset()

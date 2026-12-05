@@ -6,14 +6,10 @@ namespace Common.TransformPath
     /// <summary>Temporary collections owned by one geometry builder.</summary>
     internal sealed class PathGeometryBuildBuffer
     {
-        #region Member Variables
-
         public readonly List<Vector3> ControlPoints = new List<Vector3>();
         public readonly List<Vector3> BuildPoints = new List<Vector3>();
         public readonly List<float> SegmentDistances = new List<float>();
         public readonly List<Vector3> SplineControlPoints = new List<Vector3>();
-
-        #endregion
     }
 
     /// <summary>
@@ -22,8 +18,6 @@ namespace Common.TransformPath
     /// </summary>
     internal static class PathGeometryUtility
     {
-        #region Public Methods
-
         /// <summary>
         /// Samples a curve through the control points. The caller passes at
         /// least two finite points: PathData.CopyControlPoints and
@@ -147,11 +141,6 @@ namespace Common.TransformPath
 
             return true;
         }
-
-        #endregion
-
-
-        #region Private Methods
 
         // Every control point is a vertex, so corners are kept exactly. Each
         // edge gets a share of the samples by its length, at least one.
@@ -383,7 +372,5 @@ namespace Common.TransformPath
             float chord = Vector3.Distance(a, b);
             return chord <= PathConstants.EPSILON ? ownInterval : Mathf.Sqrt(chord);
         }
-
-        #endregion
     }
 }

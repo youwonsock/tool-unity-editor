@@ -6,8 +6,6 @@ namespace Common.TransformPath.Editor
     /// <summary>Editor-only Undo, dirty, and prefab override operations.</summary>
     internal static class PathEditorUndoUtility
     {
-        #region Public Methods
-
         public static void Record(Object targetObject, string undoName)
         {
             if (targetObject != null)
@@ -38,7 +36,5 @@ namespace Common.TransformPath.Editor
         {
             SceneView.RepaintAll();
         }
-
-        #endregion
     }
 }

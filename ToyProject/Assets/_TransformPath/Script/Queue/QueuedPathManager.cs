@@ -152,8 +152,6 @@ namespace Common.TransformPath
             _routeRevision = provider.Revision;
         }
 
-        #region Runtime
-
         internal override void Initialize()
         {
             if (_isInitialized)
@@ -318,10 +316,6 @@ namespace Common.TransformPath
             LeaveAll(EPathQueueLeaveReason.ManagerReleased);
         }
 
-        #endregion
-
-        #region Membership
-
         internal void Join(PathQueueMember member)
         {
             ThrowIfCalculating();
@@ -468,10 +462,6 @@ namespace Common.TransformPath
             }
         }
 
-        #endregion
-
-        #region Calculation
-
         private void CalculateStatuses()
         {
             float routeLength = Mathf.Max(_routeProvider.PathLength, PathConstants.MIN_MOVE_VALUE);
@@ -546,7 +536,5 @@ namespace Common.TransformPath
                 error = null;
             return error == null;
         }
-
-        #endregion
     }
 }

@@ -7,8 +7,6 @@ namespace Common.TransformPath.Editor
     /// <summary>Editor-only cache that reuses the runtime geometry builder.</summary>
     internal static class PathDataScenePreviewCache
     {
-        #region Member Variables
-
         private static readonly Dictionary<int, PathDataScenePreview> CACHES =
             new Dictionary<int, PathDataScenePreview>();
         private static readonly List<int> REMOVED_IDS = new List<int>();
@@ -41,11 +39,6 @@ namespace Common.TransformPath.Editor
             EditorApplication.playModeStateChanged -= PlayModeChanged;
         }
 
-        #endregion
-
-
-        #region Public Methods
-
         public static bool TryGet(PathData pathData, out PathDataScenePreview preview)
         {
             preview = null;
@@ -61,8 +54,6 @@ namespace Common.TransformPath.Editor
 
             return preview.Update(pathData);
         }
-
-        #endregion
     }
 
     /// <summary>

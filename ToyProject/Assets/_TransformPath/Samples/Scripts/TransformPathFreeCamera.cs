@@ -10,8 +10,6 @@ namespace Common.TransformPath.Samples
     [RequireComponent(typeof(Camera))]
     public sealed class TransformPathFreeCamera : MonoBehaviour
     {
-        #region Member Variables
-
         [Header("Camera")]
         [SerializeField] private float _fieldOfView = 60f;
         [SerializeField] private float _nearClipPlane = 0.1f;
@@ -37,17 +35,7 @@ namespace Common.TransformPath.Samples
         private float _yaw;
         private float _pitch;
 
-        #endregion
-
-
-        #region Properties
-
         public bool IsLookMode => _isLookMode;
-
-        #endregion
-
-
-        #region Unity Events
 
         private void Awake()
         {
@@ -85,11 +73,6 @@ namespace Common.TransformPath.Samples
                 ReleaseLookMode();
         }
 
-        #endregion
-
-
-        #region Public Methods
-
         public void FocusOnBounds(Bounds bounds)
         {
             if (_camera == null)
@@ -113,11 +96,6 @@ namespace Common.TransformPath.Samples
             transform.LookAt(target);
             SyncAnglesFromTransform();
         }
-
-        #endregion
-
-
-        #region Private Methods
 
         private void ConfigureCamera()
         {
@@ -210,7 +188,5 @@ namespace Common.TransformPath.Samples
         {
             return EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
         }
-
-        #endregion
     }
 }

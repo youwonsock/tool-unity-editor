@@ -99,8 +99,6 @@ namespace Common.TransformPath
             remove => _listeners.EventReached.Remove(value);
         }
 
-        #region Commands
-
         /// <summary>
         /// Starts a playback from the start of the route, or from the request's
         /// <see cref="PathPlaybackRequest.StartingAt"/> position. Throws before anything
@@ -230,10 +228,6 @@ namespace Common.TransformPath
             return true;
         }
 
-        #endregion
-
-        #region Runtime
-
         private void Start() => TryPlayOnStart();
 
         /// <summary>
@@ -361,10 +355,6 @@ namespace Common.TransformPath
                 ApplyPositionIfChanged();
         }
 
-        #endregion
-
-        #region Private Methods
-
         private PathPlayback CreatePlayback()
         {
             _listeners.Owner = this;
@@ -408,7 +398,5 @@ namespace Common.TransformPath
             _characterController.enabled = true;
             _characterControllerDisabledByFollower = false;
         }
-
-        #endregion
     }
 }
