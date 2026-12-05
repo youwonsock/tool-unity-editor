@@ -12,6 +12,7 @@ using UnityEditor.SceneManagement;
 using UnityEditor.TestTools.TestRunner.Api;
 using UnityEngine;
 using UnityEngine.TestTools;
+using Common.FlowField.Editor;
 using Debug = UnityEngine.Debug;
 using Object = UnityEngine.Object;
 
@@ -34,6 +35,9 @@ namespace Common.FlowField.Tests
     {
         public const string ResultPath = "Library/FlowFieldBenchmarks/scale.json";
         private const string RequestKey = "Common.FlowField.Tests.FlowFieldScaleBenchmark.Requested";
+        private const string BatchRequestVariable = "FLOWFIELD_BENCHMARK";
+        private const int SmallBatch = 1000;
+        private const int GroundScanRepeats = 5;
         private const double FrameMilliseconds = 1000d / 60d;
         private const double TimeoutSeconds = 120d;
         private const int Repeats = 5;
@@ -88,6 +92,10 @@ namespace Common.FlowField.Tests
             // Managed heap growth over the calls, with no collection in between, is what they allocated.
             public long heapGrowthBytes;
             public int gen0Collections;
+            // The same positions read through the session: one call each, one
+            // batch call for all of them, and batch calls of SmallBatch
+            // positions, as a mover system would read its agents each step.
+            public double sessionMicrosecondsPerCall, batchMicrosecondsPerPosition, smallBatchMicrosecondsPerPosition;
         }
 
         [Serializable]
@@ -98,6 +106,10 @@ namespace Common.FlowField.Tests
             public double managedMegabytes, bytesPerCell;
             // What one more Shared Goal (built, then moved once) and one more agent type add.
             public double goalMegabytes, goalBytesPerCell, agentTypeMegabytes, agentTypeBytesPerCell;
+            // Surface2D: the whole ground scan on its own (rays, hits, the
+            // checks and the neighbor masks), which every agent type's
+            // session repeats in the frame its build begins.
+            public double groundScanMs;
             public List<Scenario> scenarios = new List<Scenario>();
             public List<SampleCost> samples = new List<SampleCost>();
         }
@@ -142,7 +154,10 @@ namespace Common.FlowField.Tests
             // when the menu asked for it within the last minute.
             float requested = SessionState.GetFloat(RequestKey, -1f);
             SessionState.EraseFloat(RequestKey);
-            if (requested < 0f || EditorApplication.timeSinceStartup - requested > 60d)
+            // A batch run has no menu: it asks with the environment variable
+            // (FLOWFIELD_BENCHMARK=1 Tools/run-flowfield-tests.sh --category Benchmark).
+            bool batchRequest = Environment.GetEnvironmentVariable(BatchRequestVariable) == "1";
+            if (!batchRequest && (requested < 0f || EditorApplication.timeSinceStartup - requested > 60d))
                 Assert.Ignore("Start the measurement from Tools > FlowField > Benchmark > Measure Scale.");
 
             Assert.That(EditorApplication.isPlaying, Is.False, "Play Mode is already running.");
@@ -251,8 +266,27 @@ namespace Common.FlowField.Tests
                     result.scenarios.Add(Summarize("Ground change (NotifyCellsDirty)", groundChanges));
                 }
 
+                if (scale.Mode == FlowFieldSpaceMode.Volume3D)
+                {
+                    // A Goal cleared while its build runs drops that build with
+                    // the arrays it took; the build that follows takes new ones.
+                    var discards = new List<Run>();
+                    for (int i = 0; i < Repeats; i++)
+                    {
+                        Vector3 goal = i % 2 == 0 ? goalB : goalA;
+                        manager.SetGoal(FlowFieldGoalRequest.Position(goal));
+                        FlowFieldBuildScheduler.PumpAll(FlowFieldBuildSettings.BudgetMilliseconds);
+                        manager.SetGoal(FlowFieldGoalRequest.None);
+                        manager.SetGoal(FlowFieldGoalRequest.Position(goal));
+                        discards.Add(Pump(manager));
+                    }
+                    result.scenarios.Add(Summarize("Goal cleared during its build, then set", discards));
+                }
+
                 MeasureGoalMemory(scale, manager, goalA, goalB, result);
                 MeasureAgentTypeMemory(scale, manager, moverCollider, goalA, result);
+                if (scale.Mode == FlowFieldSpaceMode.Surface2D)
+                    MeasureAgentTypeBuilds(manager, moverCollider, goalA, result);
 
                 var firstBuilds = new List<Run>();
                 for (int i = 0; i < FirstBuildRepeats; i++)
@@ -265,6 +299,8 @@ namespace Common.FlowField.Tests
 
                 MeasureSamples(scale, manager, result.samples);
                 Pump(manager);
+                if (scale.Mode == FlowFieldSpaceMode.Surface2D)
+                    MeasureSweepRescan(scale, manager, root.transform, result);
                 manager.Release();
             }
             finally
@@ -320,20 +356,97 @@ namespace Common.FlowField.Tests
             Pump(manager);
         }
 
-        private static void SetAgentType(FlowFieldManager manager, bool add)
+        private static void SetAgentType(FlowFieldManager manager, bool add) => SetAgentTypes(manager, add ? 1 : 0);
+
+        private static readonly string[] AgentTypeNames = { "Wide", "Wider" };
+
+        private static void SetAgentTypes(FlowFieldManager manager, int count)
         {
             var serialized = new SerializedObject(manager);
             SerializedProperty types = serialized.FindProperty(FlowFieldManager.PropertyNames.AgentTypes);
-            types.arraySize = add ? 1 : 0;
-            if (add)
+            types.arraySize = count;
+            for (int i = 0; i < count; i++)
             {
-                SerializedProperty type = types.GetArrayElementAtIndex(0);
-                type.FindPropertyRelative("Name").stringValue = "Wide";
-                type.FindPropertyRelative("Clearance").floatValue = 0.5f;
+                SerializedProperty type = types.GetArrayElementAtIndex(i);
+                type.FindPropertyRelative("Name").stringValue = AgentTypeNames[i];
+                type.FindPropertyRelative("Clearance").floatValue = 0.5f * (i + 1);
                 type.FindPropertyRelative("MaxSlope").floatValue = serialized.FindProperty("_surface.MaxSlope").floatValue;
                 type.FindPropertyRelative("MaxStepHeight").floatValue = serialized.FindProperty("_surface.MaxStepHeight").floatValue;
             }
             serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        // What sharing the ground scan between a Manager's agent types could
+        // save: the scan on its own, and first builds with one and two more
+        // types, whose sessions each scan the ground in the frame they begin.
+        private static void MeasureAgentTypeBuilds(FlowFieldManager manager, Collider mover, Vector3 goal, CaseResult result)
+        {
+            FlowFieldSurfaceGroundScanSettings settings = manager.CreateSurfaceSignature().Surface;
+            var scans = new List<double>();
+            for (int i = 0; i < GroundScanRepeats; i++)
+            {
+                var watch = Stopwatch.StartNew();
+                FlowFieldSurfaceGroundScan.ScanAll(in settings);
+                scans.Add(watch.Elapsed.TotalMilliseconds);
+            }
+            result.groundScanMs = Median(scans);
+
+            for (int types = 1; types <= AgentTypeNames.Length; types++)
+            {
+                var builds = new List<Run>();
+                for (int i = 0; i < FirstBuildRepeats; i++)
+                {
+                    manager.Release();
+                    SetAgentTypes(manager, types);
+                    Start(manager, mover, goal);
+                    builds.Add(Pump(manager, () => AllAgentTypesReady(manager, types)));
+                }
+                result.scenarios.Add(Summarize($"First build with {types} more agent type(s)", builds));
+            }
+            manager.Release();
+            SetAgentTypes(manager, 0);
+            Start(manager, mover, goal);
+            Pump(manager);
+        }
+
+        // The swept obstacle scan where Collider bounds overlap: long thin
+        // boxes turned about Y, each with bounds over most of the grid, as
+        // large level meshes have. With the sweep on, every rebuild scans the
+        // whole grid against every obstacle Collider.
+        private static void MeasureSweepRescan(Case scale, FlowFieldManager manager, Transform root, CaseResult result)
+        {
+            const int Fences = 8;
+            int obstacleLayer = Layer("FlowFieldObstacle");
+            for (int i = 0; i < Fences; i++)
+            {
+                GameObject fence = Box("Fence " + i, root, new Vector3(0f, 1f, 0f), new Vector3(scale.Side * 1.2f, 2f, 0.5f));
+                fence.transform.rotation = Quaternion.Euler(0f, 10f + i * 20f, 0f);
+                fence.layer = obstacleLayer;
+            }
+            Physics.SyncTransforms();
+            var serialized = new SerializedObject(manager);
+            serialized.FindProperty(FlowFieldManager.PropertyNames.Obstacles + ".SweepUnregistered").boolValue = true;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            manager.RequestRebuild();
+            Pump(manager);
+
+            var rescans = new List<Run>();
+            for (int i = 0; i < Repeats; i++)
+            {
+                manager.RequestRebuild();
+                rescans.Add(Pump(manager));
+            }
+            result.scenarios.Add(Summarize($"Rebuild with the sweep on under {Fences} grid-wide Collider bounds", rescans));
+        }
+
+        private static bool AllAgentTypesReady(FlowFieldManager manager, int types)
+        {
+            for (int i = 0; i < types; i++)
+            {
+                if (!manager.TryGetAgentType(AgentTypeNames[i], out FlowFieldAgentType type) || !manager.IsAgentTypeReady(type))
+                    return false;
+            }
+            return true;
         }
 
         /// <summary>Pumps once per simulated frame until the published field answers every accepted input.</summary>
@@ -386,6 +499,8 @@ namespace Common.FlowField.Tests
                 positions[i] = RandomPoint(scale, random);
             for (int i = 0; i < SampleCount / 10; i++)
                 manager.TrySample(positions[i], out _);
+            var samples = new FlowFieldSample[SampleCount];
+            var sampled = new bool[SampleCount];
 
             int regions = 0;
             foreach (int target in UncertainRegionCounts)
@@ -399,15 +514,63 @@ namespace Common.FlowField.Tests
                 for (int i = 0; i < SampleCount; i++)
                     manager.TrySample(positions[i], out _);
                 watch.Stop();
-                costs.Add(new SampleCost
+                var cost = new SampleCost
                 {
                     requestedRegions = target,
                     uncertainRegions = manager.Session.Safety.UncertainRegionCount,
                     microsecondsPerCall = watch.Elapsed.TotalMilliseconds * 1000d / SampleCount,
                     heapGrowthBytes = GC.GetTotalMemory(false) - heap,
                     gen0Collections = GC.CollectionCount(0) - collections,
-                });
+                };
+                MeasureBatch(manager.Session, positions, samples, sampled, cost);
+                costs.Add(cost);
             }
+        }
+
+        // The single read and the batch reads take turns over the same
+        // positions, so drift in the machine's speed falls on all three.
+        private static void MeasureBatch(
+            FlowFieldSession session,
+            Vector3[] positions,
+            FlowFieldSample[] samples,
+            bool[] sampled,
+            SampleCost cost)
+        {
+            const int Rounds = 2;
+            double single = 0d, batch = 0d, small = 0d;
+            int singleCount = 0, batchCount = 0;
+            var watch = new Stopwatch();
+            for (int round = 0; round < Rounds; round++)
+            {
+                singleCount = 0;
+                watch.Restart();
+                for (int i = 0; i < positions.Length; i++)
+                {
+                    if (session.TrySample(positions[i], out _))
+                        singleCount++;
+                }
+                single += watch.Elapsed.TotalMilliseconds;
+
+                watch.Restart();
+                batchCount = session.TrySampleMany(positions, samples, sampled);
+                batch += watch.Elapsed.TotalMilliseconds;
+
+                watch.Restart();
+                for (int start = 0; start < positions.Length; start += SmallBatch)
+                {
+                    int length = Math.Min(SmallBatch, positions.Length - start);
+                    session.TrySampleMany(
+                        new ReadOnlySpan<Vector3>(positions, start, length),
+                        new Span<FlowFieldSample>(samples, start, length),
+                        new Span<bool>(sampled, start, length));
+                }
+                small += watch.Elapsed.TotalMilliseconds;
+            }
+            Assert.That(batchCount, Is.EqualTo(singleCount), "The batch read sampled other positions than the single reads.");
+            double calls = (double)positions.Length * Rounds;
+            cost.sessionMicrosecondsPerCall = single * 1000d / calls;
+            cost.batchMicrosecondsPerPosition = batch * 1000d / calls;
+            cost.smallBatchMicrosecondsPerPosition = small * 1000d / calls;
         }
 
         private static void CreateScene(Case scale, Transform root, out Transform mover, out GameObject groundPatch)
@@ -530,7 +693,11 @@ namespace Common.FlowField.Tests
                     + $"{scenario.medianAllocatedMegabytes:F2} MB allocated");
             foreach (SampleCost cost in result.samples)
                 text.Append($"; TrySample with {cost.uncertainRegions} regions {cost.microsecondsPerCall:F2} us "
-                    + $"({cost.heapGrowthBytes} B allocated)");
+                    + $"({cost.heapGrowthBytes} B allocated), through the session {cost.sessionMicrosecondsPerCall:F2} us, "
+                    + $"in one batch {cost.batchMicrosecondsPerPosition:F2} us, in batches of {SmallBatch} "
+                    + $"{cost.smallBatchMicrosecondsPerPosition:F2} us");
+            if (result.groundScanMs > 0d)
+                text.Append($"; ground scan alone {result.groundScanMs:F1} ms");
             return text.ToString();
         }
     }
