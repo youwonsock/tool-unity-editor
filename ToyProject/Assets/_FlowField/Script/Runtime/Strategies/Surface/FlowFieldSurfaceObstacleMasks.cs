@@ -55,6 +55,8 @@ namespace Common.FlowField
     {
         private Collider[] _overlapBuffer;
         private Collider[] _targetOverlapBuffer;
+        // The swept scan's per-cell marks, held only while the sweep runs.
+        private bool[] _sweptAsked;
         // The session's registered obstacles; the dynamic mask is built from them.
         private readonly IFlowFieldObstacleView _registry;
 
@@ -230,6 +232,7 @@ namespace Common.FlowField
             if (!request.SweepsObstacles)
             {
                 Array.Clear(workspace.SweptBlocked, 0, workspace.Capacity);
+                _sweptAsked = null;
                 return;
             }
             FlowFieldSurfaceObstacleMaskBuilder.Build(
@@ -241,7 +244,8 @@ namespace Common.FlowField
                 request.Clearance,
                 workspace.SweptBlocked,
                 request.DirtyRegion.IsValid ? request.DirtyRegion : FlowFieldCellRect.Full(request.Grid),
-                ref _overlapBuffer);
+                ref _overlapBuffer,
+                ref _sweptAsked);
             bool[] overlay = workspace.ObstacleScratch;
             bool[] swept = workspace.SweptBlocked;
             for (int i = 0; i < workspace.Capacity; i++)
