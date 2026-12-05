@@ -224,7 +224,7 @@ namespace Common.FlowField.Editor
             if (groundScan.Status == FlowFieldSurfaceGroundScanStatus.Cancelled)
                 throw new OperationCanceledException();
             if (!groundScan.IsValid)
-                throw new InvalidOperationException(groundScan.Error);
+                throw new InvalidOperationException(groundScan.Error, groundScan.Failure);
 
             // The inputs are those the bake started with: a change stops it first.
             FlowFieldSession session = FlowFieldBakeService.CreateSurfaceBakeSession(
