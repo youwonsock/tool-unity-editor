@@ -168,6 +168,7 @@
 ## 검증
 
 - EditMode 테스트: `Tools/run-transformpath-tests.sh`(macOS, Windows의 Git Bash). `Tools/run-transformpath-tests.sh PathQueueTests`처럼 이름을 주면 맞는 테스트만 돌립니다. 테스트마다 알림 순서 큐를 새로 쓰고(`PathBoundaryIsolatedTest`), 끝날 때 열린 작업이나 전달되지 않은 알림이 남으면 실패합니다.
+- `PathPlayModeTests`는 Edit Mode 테스트 안에서 실제 Play Mode에 들어가 확인합니다(FlowField 테스트와 같은 방식이며, 이 프로젝트처럼 Enter Play Mode Options에서 도메인과 씬 리로드가 꺼져 있어야 전환을 넘어 테스트가 이어집니다). Edit Mode에서 빌드에 실패한 모양의 오류가 Play Mode에서 다시 기록되는지, Edit Mode에서 빌드된 꺼진 오브젝트의 경로가 Play Mode에서 현재 점으로 다시 빌드되는지, 샘플 씬이 오류와 빠진 참조 없이 재생되고 선이 그려지며 Queue 멤버가 출발점부터 간격을 두고 놓이는지를 봅니다. 이 테스트는 열려 있는 씬을 새 씬으로 바꿉니다.
 - 작업 트리 대신 다른 커밋을 시험하려면 `UNITY_TREE`로 넘깁니다. 해시, 브랜치 이름, `HEAD` 모두 이 checkout 기준으로 풉니다.
 
 ## UML 갱신
