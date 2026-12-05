@@ -99,6 +99,41 @@ namespace Common.TransformPath.Tests
             Assert.AreEqual(25f, playing.PathLength, 1e-4f);
         }
 
+        private static IEnumerator WaitSeconds(float seconds)
+        {
+            float end = Time.realtimeSinceStartup + seconds;
+            while (Time.realtimeSinceStartup < end)
+                yield return null;
+        }
+
+        // The lane puts its last member at the start and each one before it a gap further on.
+        private static void AssertQueueSpreadFromTheStart(QueuedPathManager manager, string when)
+        {
+            int count = manager.MemberCount;
+            Assert.Greater(count, 1, $"The sample's queue has no members {when}.");
+            float gap = Mathf.Clamp(manager.DefaultSpacing * 1.5f / manager.RouteProvider.PathLength, 0.01f, 0.3f);
+            for (int i = 0; i < count; i++)
+            {
+                float expected = Mathf.Clamp01((count - 1 - i) * gap);
+                Assert.AreEqual(expected, manager.GetMember(i).Follower.Progress, 0.02f,
+                    $"Member {i} from the front is not at its place in the line {when}.");
+            }
+        }
+
+        // The sample's controller, driven as its buttons drive it. The tests do not reference the sample assembly.
+        private static void PressSampleButton(string method)
+        {
+            foreach (MonoBehaviour behaviour in Object.FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None))
+            {
+                if (behaviour.GetType().Name != "TransformPathOverviewController")
+                    continue;
+                behaviour.SendMessage(method, SendMessageOptions.RequireReceiver);
+                return;
+            }
+            Assert.Fail("The sample scene has no TransformPathOverviewController.");
+        }
+
+        // The sample logs the events it hears; an error or an exception it logged would fail the test on its own.
         [UnityTest]
         public IEnumerator SampleScene_Plays_WithItsLinesDrawn_AndTheQueueSpreadOutFromTheStart()
         {
@@ -116,8 +151,6 @@ namespace Common.TransformPath.Tests
                     $"'{gameObject.name}' has a missing script.");
 
             yield return EnterPlayMode();
-            // An error the sample logs fails the test on its own.
-            LogAssert.NoUnexpectedReceived();
 
             int drawn = 0;
             foreach (PathDataLineRenderer drawer in Object.FindObjectsByType<PathDataLineRenderer>(FindObjectsSortMode.None))
@@ -130,16 +163,18 @@ namespace Common.TransformPath.Tests
 
             QueuedPathManager manager = Object.FindAnyObjectByType<QueuedPathManager>();
             Assert.IsNotNull(manager, "The sample scene has no active QueuedPathManager.");
-            int count = manager.MemberCount;
-            Assert.Greater(count, 1, "The sample's queue did not start its members.");
-            // The lane puts its last member at the start and each one before it a gap further on.
-            float gap = Mathf.Clamp(manager.DefaultSpacing * 1.5f / manager.RouteProvider.PathLength, 0.01f, 0.3f);
-            for (int i = 0; i < count; i++)
-            {
-                float expected = Mathf.Clamp01((count - 1 - i) * gap);
-                Assert.AreEqual(expected, manager.GetMember(i).Follower.Progress, 0.02f,
-                    $"Member {i} from the front is not at its place in the line.");
-            }
+            AssertQueueSpreadFromTheStart(manager, "at the start");
+
+            // The Queue lane on screen: its members move on from their places.
+            PressSampleButton("ShowQueuedLane");
+            float leaderAtStart = manager.GetMember(0).Follower.Progress;
+            yield return WaitSeconds(1.5f);
+            Assert.Greater(manager.GetMember(0).Follower.Progress, leaderAtStart, "The queue's leader did not move.");
+
+            // RESET puts every member back on its place in the line.
+            PressSampleButton("ResetAll");
+            yield return null;
+            AssertQueueSpreadFromTheStart(manager, "after RESET");
         }
     }
 }

@@ -1,8 +1,10 @@
+using System.Collections;
 using System.Collections.Generic;
 using Common.TransformPath.Editor;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace Common.TransformPath.Tests
 {
@@ -259,6 +261,54 @@ namespace Common.TransformPath.Tests
             MultiPathAutoLinker.SyncNow();
 
             Assert.AreEqual(dragged, End(first).position);
+        }
+
+        // Long enough for the change monitor to see what happened and poll the linkers a few times.
+        private static IEnumerator EditorPolls()
+        {
+            double until = EditorApplication.timeSinceStartup + 0.3d;
+            while (EditorApplication.timeSinceStartup < until)
+                yield return null;
+        }
+
+        // The whole path a user takes, with nothing called on the linker: the Editor's
+        // own update finds the sequence and polls it, and Undo and Redo come from the Edit menu.
+        [UnityTest]
+        public IEnumerator EditMenuUndo_AfterTheEditorsOwnPolls_LeavesTheJointAsItWas_AndRedoBringsTheEditBack()
+        {
+            PathData first = PathBetween(Vector3.zero, new Vector3(10f, 0f, 0f));
+            PathData second = PathBetween(new Vector3(12f, 0f, 0f), new Vector3(20f, 0f, 0f));
+            PathData third = PathBetween(new Vector3(25f, 0f, 0f), new Vector3(30f, 0f, 0f));
+            MultiPathData sequence = SequenceOf(first, second);
+            yield return EditorPolls();
+            Assert.AreEqual(new Vector3(12f, 0f, 0f), Start(second).position, "A sequence seen for the first time stays as saved.");
+
+            Undo.IncrementCurrentGroup();
+            SetSegmentsWithUndo(sequence, first, second, third);
+            yield return EditorPolls();
+            Assert.AreEqual(new Vector3(10f, 0f, 0f), Start(second).position, "The Editor's poll aligns the joints after the edit.");
+            Assert.AreEqual(new Vector3(20f, 0f, 0f), Start(third).position);
+            Undo.IncrementCurrentGroup();
+
+            // The alignment may be an undo step of its own, so undo until the list is back.
+            for (int i = 0; i < 4 && sequence.AuthoringSegmentCount != 2; i++)
+            {
+                Assert.IsTrue(EditorApplication.ExecuteMenuItem("Edit/Undo"));
+                yield return EditorPolls();
+            }
+            Assert.AreEqual(2, sequence.AuthoringSegmentCount, "Edit > Undo restores the segment list.");
+            Assert.AreEqual(new Vector3(12f, 0f, 0f), Start(second).position);
+            yield return EditorPolls();
+            Assert.AreEqual(new Vector3(12f, 0f, 0f), Start(second).position, "Later polls leave the restored joint alone.");
+
+            for (int i = 0; i < 4 && (sequence.AuthoringSegmentCount != 3 || Start(third).position.x != 20f); i++)
+            {
+                Assert.IsTrue(EditorApplication.ExecuteMenuItem("Edit/Redo"), "Nothing cleared the redo stack.");
+                yield return EditorPolls();
+            }
+            Assert.AreEqual(3, sequence.AuthoringSegmentCount, "Edit > Redo brings the edit back.");
+            Assert.AreEqual(new Vector3(10f, 0f, 0f), Start(second).position);
+            Assert.AreEqual(new Vector3(20f, 0f, 0f), Start(third).position);
         }
 
         private sealed class FakeTracked : IPathTrackedTarget
