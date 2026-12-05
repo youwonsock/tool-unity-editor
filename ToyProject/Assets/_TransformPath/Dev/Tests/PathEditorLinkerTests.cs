@@ -156,6 +156,160 @@ namespace Common.TransformPath.Tests
             Assert.AreEqual(new Vector3(10f, 0f, 0f), End(first).position);
         }
 
+        // The same edit with an Undo record, as the Inspector makes it.
+        private static void SetSegmentsWithUndo(MultiPathData sequence, params PathData[] paths)
+        {
+            var serialized = new SerializedObject(sequence);
+            SerializedProperty segments = serialized.FindProperty("_segments");
+            segments.arraySize = paths.Length;
+            for (int i = 0; i < paths.Length; i++)
+                segments.GetArrayElementAtIndex(i).FindPropertyRelative("_path").objectReferenceValue = paths[i];
+            serialized.ApplyModifiedProperties();
+        }
+
+        private static void MoveWithUndo(Transform point, Vector3 position)
+        {
+            Undo.RecordObject(point, "Move Point");
+            point.position = position;
+        }
+
+        [Test]
+        public void UndoOfTheLinkersOwnMove_IsNotFollowedBack_AndRedoStays()
+        {
+            PathData first = PathBetween(Vector3.zero, new Vector3(10f, 0f, 0f));
+            PathData second = PathBetween(new Vector3(10f, 0f, 0f), new Vector3(20f, 0f, 0f));
+            SequenceOf(first, second);
+            MultiPathAutoLinker.SyncNow();
+            var dragged = new Vector3(10f, 0f, 3f);
+
+            Undo.IncrementCurrentGroup();
+            MoveWithUndo(End(first), dragged);
+            Undo.IncrementCurrentGroup();
+            MultiPathAutoLinker.SyncNow();
+            Assert.AreEqual(dragged, Start(second).position);
+            Undo.IncrementCurrentGroup();
+
+            Undo.PerformUndo();
+            Assert.AreEqual(new Vector3(10f, 0f, 0f), Start(second).position, "The undo restores the linker's move.");
+            MultiPathAutoLinker.SyncNow();
+
+            // Read as a drag, the restored start would pull the end back and clear the redo stack.
+            Assert.AreEqual(dragged, End(first).position);
+            Undo.PerformRedo();
+            Assert.AreEqual(dragged, Start(second).position);
+        }
+
+        [Test]
+        public void UndoOfASegmentListEdit_DoesNotAlignAgain_AndRedoStays()
+        {
+            PathData first = PathBetween(Vector3.zero, new Vector3(10f, 0f, 0f));
+            PathData second = PathBetween(new Vector3(12f, 0f, 0f), new Vector3(20f, 0f, 0f));
+            PathData third = PathBetween(new Vector3(25f, 0f, 0f), new Vector3(30f, 0f, 0f));
+            MultiPathData sequence = SequenceOf(first, second);
+            // Saved with a joint apart: seeing it does not move it.
+            MultiPathAutoLinker.SyncNow();
+
+            Undo.IncrementCurrentGroup();
+            SetSegmentsWithUndo(sequence, first, second, third);
+            MultiPathAutoLinker.SyncNow();
+            Assert.AreEqual(new Vector3(10f, 0f, 0f), Start(second).position, "The edit aligns the joints.");
+            Undo.IncrementCurrentGroup();
+
+            Undo.PerformUndo();
+            Assert.AreEqual(2, sequence.AuthoringSegmentCount, "The undo restores the segment list.");
+            Assert.AreEqual(new Vector3(12f, 0f, 0f), Start(second).position, "The undo restores the joint.");
+            MultiPathAutoLinker.SyncNow();
+
+            // The undo replays history; aligning here would be a new edit that clears the redo stack.
+            Assert.AreEqual(new Vector3(12f, 0f, 0f), Start(second).position);
+            Undo.PerformRedo();
+            Assert.AreEqual(3, sequence.AuthoringSegmentCount);
+            Assert.AreEqual(new Vector3(10f, 0f, 0f), Start(second).position);
+            Assert.AreEqual(new Vector3(20f, 0f, 0f), Start(third).position);
+            MultiPathAutoLinker.SyncNow();
+            Assert.AreEqual(new Vector3(20f, 0f, 0f), Start(third).position);
+        }
+
+        [Test]
+        public void UndoThatAlsoChangesAnotherSequence_IsNotFollowedBackInThisOne()
+        {
+            PathData first = PathBetween(Vector3.zero, new Vector3(10f, 0f, 0f));
+            PathData second = PathBetween(new Vector3(10f, 0f, 0f), new Vector3(20f, 0f, 0f));
+            SequenceOf(first, second);
+            PathData otherFirst = PathBetween(new Vector3(0f, 0f, 50f), new Vector3(10f, 0f, 50f));
+            PathData otherSecond = PathBetween(new Vector3(10f, 0f, 50f), new Vector3(20f, 0f, 50f));
+            PathData otherThird = PathBetween(new Vector3(20f, 0f, 50f), new Vector3(30f, 0f, 50f));
+            MultiPathData other = SequenceOf(otherFirst, otherSecond);
+            MultiPathAutoLinker.SyncNow();
+            var dragged = new Vector3(10f, 0f, 3f);
+
+            // A drag the linker has not polled yet, then an edit of the other sequence.
+            Undo.IncrementCurrentGroup();
+            MoveWithUndo(End(first), dragged);
+            Undo.IncrementCurrentGroup();
+            SetSegmentsWithUndo(other, otherFirst, otherSecond, otherThird);
+            MultiPathAutoLinker.SyncNow();
+            Assert.AreEqual(dragged, Start(second).position);
+            Undo.IncrementCurrentGroup();
+
+            // One undo restores the other sequence's list and the linker's move in this one.
+            Undo.PerformUndo();
+            Assert.AreEqual(2, other.AuthoringSegmentCount, "The undo restores the other segment list.");
+            Assert.AreEqual(new Vector3(10f, 0f, 0f), Start(second).position, "The undo restores the linker's move.");
+            MultiPathAutoLinker.SyncNow();
+
+            Assert.AreEqual(dragged, End(first).position);
+        }
+
+        private sealed class FakeTracked : IPathTrackedTarget
+        {
+            public FakeTracked(int id) => Id = id;
+
+            public int Id { get; }
+            public bool IsAlive { get; set; } = true;
+            public void RefreshReferences() { }
+            public bool Sync() => false;
+        }
+
+        [Test]
+        public void TrackedEntryThatDied_IsReplacedWhileItsTargetIsStillThere()
+        {
+            PathWaypointSyncRegistry registry = GroupOf(Point(Vector3.zero), Point(Vector3.one));
+            int id = registry.GetInstanceID();
+            var created = new List<FakeTracked>();
+            var targets = new PathTrackedTargets<PathWaypointSyncRegistry, FakeTracked>(
+                target =>
+                {
+                    var tracked = new FakeTracked(target.GetInstanceID());
+                    created.Add(tracked);
+                    return tracked;
+                },
+                changed => false);
+            try
+            {
+                targets.Update();
+                FakeTracked first = created.Find(tracked => tracked.Id == id);
+                Assert.IsNotNull(first);
+
+                // Its own reference is gone, as after the object was destroyed and restored under the same id.
+                first.IsAlive = false;
+                targets.MarkDirty();
+                targets.Update();
+
+                FakeTracked current = null;
+                for (int i = 0; i < targets.Tracked.Count; i++)
+                    if (targets.Tracked[i].Id == id)
+                        current = targets.Tracked[i];
+                Assert.IsNotNull(current, "The target is still in the scene, so it stays tracked.");
+                Assert.AreNotSame(first, current);
+                Assert.IsTrue(current.IsAlive);
+            }
+            finally
+            {
+                targets.Clear();
+            }
+        }
+
         [Test]
         public void WaypointGroupSeenForTheFirstTime_StaysAsSaved()
         {

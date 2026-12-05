@@ -38,8 +38,6 @@ namespace Common.TransformPath.Editor
             public int Id { get; }
             public bool IsAlive => Target != null;
 
-            public string CachedStructureSignature => _structureSignature;
-
             public TrackedMultiPath(MultiPathData target)
             {
                 Target = target;
@@ -47,10 +45,13 @@ namespace Common.TransformPath.Editor
                 _followMovement = FollowMovement;
             }
 
-            // The undo restored the positions it recorded. Read as a drag, they would
-            // move the joint's other point and clear the redo stack, so compare from here.
+            // An undo or redo replays history: the positions and the segment list are
+            // the ones the user had. Read as a drag or as an edit, they would move a
+            // joint's other point and clear the redo stack, so compare from here. The
+            // alignment an edit made is in the history with it and comes back with a redo.
             public void ResetAfterUndoRedo()
             {
+                RefreshReferences();
                 _snapshot.Capture(_pathPoints);
                 _needsInitialSync = false;
             }
@@ -200,32 +201,18 @@ namespace Common.TransformPath.Editor
             TARGETS.Update();
         }
 
-        // An undo that kept every segment only needs a new snapshot; one that
-        // changed a segment list finds the targets again.
+        // Every sequence takes the restored state as it is, whether or not its own
+        // segment list changed: one undo can restore a list in one and a point in another.
         private static void HandleUndoRedo(PathTrackedTargets<MultiPathData, TrackedMultiPath> targets)
         {
             IReadOnlyList<TrackedMultiPath> tracked = targets.Tracked;
-            if (tracked.Count == 0)
-            {
-                targets.MarkDirty();
-                return;
-            }
-            for (int i = 0; i < tracked.Count; i++)
-            {
-                if (tracked[i].Target == null)
-                    continue;
-                string liveSignature = PathEditorSerializationUtility.BuildPathConfigsSignature(tracked[i].Target);
-                if (!string.Equals(tracked[i].CachedStructureSignature, liveSignature, StringComparison.Ordinal))
-                {
-                    targets.MarkDirty();
-                    return;
-                }
-            }
             for (int i = 0; i < tracked.Count; i++)
             {
                 if (tracked[i].Target != null)
                     tracked[i].ResetAfterUndoRedo();
             }
+            // An undo may also add or remove a sequence.
+            targets.MarkDirty();
         }
 
         #endregion
