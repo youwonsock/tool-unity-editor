@@ -12,6 +12,8 @@ namespace Common.FlowField.Editor
     /// the way a world Goal is in Play Mode, and the steps from every area's
     /// outer cells go into the world asset with the areas' lattice boxes. It
     /// runs to the end at once, under a progress bar, and changes no scene.
+    /// A Manager on an inactive GameObject is no area, as in Play Mode; the
+    /// bake's message and the Inspector name the ones left out.
     /// </summary>
     internal static class FlowFieldWorldBaker
     {
@@ -78,7 +80,7 @@ namespace Common.FlowField.Editor
                 Undo.RecordObject(world, "Bake FlowField World");
                 world.Bake = FlowFieldWorldBake.Create(world, boxes, baked.ToArray());
                 Save(world);
-                message = $"Baked {cells.Count} Goal cell(s) across {members.Count} area(s).";
+                message = $"Baked {cells.Count} Goal cell(s) across {members.Count} area(s).{LeftOutNote(world)}";
                 return true;
             }
             finally
@@ -136,7 +138,37 @@ namespace Common.FlowField.Editor
                 if (!names.Contains(goal.AgentType))
                     names.Add(goal.AgentType);
             }
-            return $"Baked {cells.Count} Goal cell(s) for {string.Join(", ", names)}.";
+            string leftOut = LeftOutNote(world);
+            if (leftOut.Length > 0)
+                type = MessageType.Warning;
+            return $"Baked {cells.Count} Goal cell(s) for {string.Join(", ", names)}.{leftOut}";
+        }
+
+        // The bake takes the Managers on active GameObjects only, as a
+        // disabled Manager is no area of its world in Play Mode either. One
+        // that is inactive by oversight would silently be missing from the
+        // baked steps, so the bake and the Inspector name those it left out.
+        private static string LeftOutNote(FlowFieldWorld world)
+        {
+            const int MaxNames = 5;
+            FlowFieldManager[] managers = UnityEngine.Object.FindObjectsByType<FlowFieldManager>(
+                FindObjectsInactive.Include,
+                FindObjectsSortMode.None);
+            var names = new List<string>();
+            int count = 0;
+            for (int i = 0; i < managers.Length; i++)
+            {
+                FlowFieldManager manager = managers[i];
+                if (manager.World != world || manager.gameObject.activeInHierarchy)
+                    continue;
+                if (count++ < MaxNames)
+                    names.Add(manager.name);
+            }
+            if (count == 0)
+                return string.Empty;
+            names.Sort(string.CompareOrdinal);
+            string list = string.Join(", ", names) + (count > MaxNames ? ", ..." : string.Empty);
+            return $" {count} inactive Manager(s) of this world were left out, as a disabled Manager is no area: {list}.";
         }
 
         private static void Save(FlowFieldWorld world)
@@ -175,7 +207,7 @@ namespace Common.FlowField.Editor
             }
             if (found.Count == 0)
             {
-                message = "No Manager of this world is in the open scenes.";
+                message = $"No Manager of this world is in the open scenes.{LeftOutNote(world)}";
                 return false;
             }
             found.Sort((a, b) =>

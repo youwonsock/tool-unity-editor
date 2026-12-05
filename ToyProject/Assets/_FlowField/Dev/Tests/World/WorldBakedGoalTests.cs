@@ -131,6 +131,19 @@ namespace Common.FlowField.Tests
             Assert.That(FlowFieldWorldBaker.TryBake(world, out message), Is.True, message);
             Assert.That(FlowFieldWorldBaker.Describe(world, out MessageType type), Does.StartWith("Baked 1 Goal cell"));
             Assert.That(type, Is.EqualTo(MessageType.Info));
+
+            // A Manager on an inactive GameObject is no area, as in Play Mode:
+            // the bake leaves it out and says so, and so does the Inspector.
+            GameObject idle = CreateManager("Idle", FlowFieldSpaceMode.Surface2D, new Vector3(0f, 0f, 20f), new Vector3(4f, 4f, 4f), world).gameObject;
+            idle.SetActive(false);
+            Assert.That(FlowFieldWorldBaker.TryBake(world, out message), Is.True, message);
+            Assert.That(message, Does.Contain("across 1 area(s)").And.Contain("1 inactive Manager(s)").And.Contain("Idle"));
+            Assert.That(FlowFieldWorldBaker.Describe(world, out type), Does.StartWith("Baked 1 Goal cell").And.Contain("Idle"));
+            Assert.That(type, Is.EqualTo(MessageType.Warning));
+            Object.DestroyImmediate(idle);
+            Assert.That(FlowFieldWorldBaker.Describe(world, out type), Does.Not.Contain("inactive"));
+            Assert.That(type, Is.EqualTo(MessageType.Info));
+
             GameObject late = CreateManager("Late", FlowFieldSpaceMode.Surface2D, new Vector3(0f, 0f, 12f), new Vector3(4f, 4f, 4f), world).gameObject;
             Assert.That(FlowFieldWorldBaker.Describe(world, out type), Does.Contain("Late is not in the bake"));
             Assert.That(type, Is.EqualTo(MessageType.Warning));
