@@ -53,6 +53,8 @@ def main():
     assert scales, 'No scale capture directories found'
     for folder in scales:
         runs = sorted(p for p in folder.glob('run-*') if p.is_dir())
+        if not runs:
+            raise ValueError(f'No run-* captures in {folder}')
         summary = analysis.analyze(runs)
         summary['clusteredComparisons'] = clustered_changes(summary)
         cubes = int(folder.name.split('-')[1])

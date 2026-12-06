@@ -1,21 +1,33 @@
 #!/usr/bin/env python3
 """Run one visible macOS Player at a time and validate every complete capture."""
+import sys
+
+if sys.platform != 'darwin':
+    sys.exit('This launcher drives a macOS Player and runs only on macOS.')
+# The scripts live under Assets; a __pycache__ folder there would be imported by Unity.
+sys.dont_write_bytecode = True
+
 import argparse
 import csv
 import fcntl
 import tempfile
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import plistlib
 import re
 import signal
 import statistics
-import sys
 import subprocess
 import time
 from capture_validation import MODE_COUNT, ORDER_COUNT, load_capture
+
+
+def same_seconds(recorded, requested):
+    """The Player stores seconds as a 32-bit float, so the metadata can differ from the argument in the last digits."""
+    return math.isclose(recorded, requested, rel_tol=1e-6, abs_tol=1e-6)
 
 
 def validate(folder, cubes, rounds, fps, offscreen=False):
@@ -145,8 +157,8 @@ def main():
                 if args.drain_gpu:
                     with (folder / 'frames.csv').open() as stream:
                         assert all(row['gpu_drain_complete'] == '1' for row in csv.DictReader(stream)), 'GPU drain missed a measured frame'
-                assert meta['minimumWarmupSeconds'] == args.warmup_seconds
-                assert meta['preconditionSeconds'] == args.precondition_seconds
+                assert same_seconds(meta['minimumWarmupSeconds'], args.warmup_seconds)
+                assert same_seconds(meta['preconditionSeconds'], args.precondition_seconds)
                 assert meta['orderOffset'] == (repeat % ORDER_COUNT if args.rotate_orders else 0)
             except BaseException:
                 # Match only the executable and unique output path belonging to this launch.

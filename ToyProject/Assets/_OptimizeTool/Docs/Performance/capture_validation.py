@@ -27,12 +27,13 @@ def load_capture(folder):
     rows = list(csv.DictReader(io.StringIO(payload.decode('utf-8-sig'))))
     if completion.get('status') != 'complete' or completion.get('samples') != len(rows):
         raise ValueError('Incomplete capture')
+    claim = json.loads((folder / 'capture.json').read_text())
+    # Checked first: a capture of another schema may lack the fields read below.
+    if not (metadata.get('schemaVersion') == completion.get('schemaVersion') == claim.get('schemaVersion') == SCHEMA_VERSION):
+        raise ValueError('Capture schema mismatch')
     rounds, block_size = metadata['rounds'], metadata['samplesPerBlock']
     if not (1 <= rounds <= 32 and block_size > 0) or len(rows) != rounds * MODE_COUNT * block_size:
         raise ValueError('Unexpected sample count')
-    claim = json.loads((folder / 'capture.json').read_text())
-    if not (metadata.get('schemaVersion') == completion.get('schemaVersion') == claim.get('schemaVersion') == SCHEMA_VERSION):
-        raise ValueError('Capture schema mismatch')
     if not metadata.get('captureId') or not (claim.get('captureId') == metadata['captureId'] == completion.get('captureId')):
         raise ValueError('Capture identity mismatch')
     if completion.get('framesSha256') != hashlib.sha256(payload).hexdigest():

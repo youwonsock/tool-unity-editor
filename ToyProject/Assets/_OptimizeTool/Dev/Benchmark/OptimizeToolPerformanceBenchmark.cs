@@ -102,7 +102,7 @@ namespace Common.OptimizeTool.Benchmark
             string[] args = Environment.GetCommandLineArgs();
             int flag = Array.IndexOf(args, CommandLineFlag);
             if (flag < 0) return;
-            if (flag + 1 >= args.Length) { Debug.LogError("Supply an output directory after " + CommandLineFlag); return; }
+            if (flag + 1 >= args.Length) { Debug.LogError("Supply an output directory after " + CommandLineFlag); Application.Quit(1); return; }
             BenchmarkCaptureOutput capture;
             try { capture = new BenchmarkCaptureOutput(args[flag + 1]); }
             catch (Exception error) { Debug.LogException(error); Application.Quit(1); return; }
