@@ -30,6 +30,7 @@ namespace Common.OptimizeTool.PhysicsRecording
         /// </summary>
         public static void Validate(GameObject root)
         {
+            if (root == null) throw new ArgumentNullException(nameof(root));
             Animation animation = root.GetComponent<Animation>();
             if (animation == null || animation.clip == null || !animation.clip.legacy
                 || !PhysicsPoseMath.IsFinite(animation.clip.length))

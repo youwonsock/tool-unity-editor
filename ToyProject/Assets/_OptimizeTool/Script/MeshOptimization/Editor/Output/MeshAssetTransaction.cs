@@ -24,6 +24,8 @@ namespace Common.OptimizeTool.MeshOptimization.Editor
         public static Mesh[] Save(IList<Mesh> staged, IList<string> paths, bool overwrite, string undoName,
             Action<Mesh[]> apply = null, bool keepReadable = false)
         {
+            if (staged == null) throw new ArgumentNullException(nameof(staged));
+            if (paths == null) throw new ArgumentNullException(nameof(paths));
             bool undo = MeshSceneEdit.CurrentIsPersistent;
             var save = new Transaction(staged, paths, overwrite) { KeepReadable = keepReadable, RecordsUndo = undo };
             if (!undo) PlayModeMeshGuard.RequireUnprotected(save.Paths);
@@ -69,7 +71,8 @@ namespace Common.OptimizeTool.MeshOptimization.Editor
             /// <summary>Checks every path before the first write.</summary>
             internal Transaction(IList<Mesh> staged, IList<string> paths, bool overwrite)
             {
-                if (staged.Count == 0 || staged.Count != paths.Count) throw new ArgumentException("Mesh and path counts must match.");
+                if (staged.Count == 0) throw new ArgumentException("At least one mesh is required.");
+                if (staged.Count != paths.Count) throw new ArgumentException("Mesh and path counts must match.");
                 foreach (Mesh mesh in staged)
                     if (mesh == null || mesh.vertexCount == 0) throw new ArgumentException("Cannot save an empty mesh.");
                 _staged = staged;
@@ -177,10 +180,12 @@ namespace Common.OptimizeTool.MeshOptimization.Editor
             mesh.name = Path.GetFileNameWithoutExtension(path);
             // Set the flag through serialization: the editor keeps the CPU geometry needed to write the asset,
             // while UploadMeshData(true) could discard it.
-            var serialized = new SerializedObject(mesh);
-            SerializedProperty readable = serialized.FindProperty("m_IsReadable");
-            if (readable != null && readable.boolValue != keepReadable)
-            { readable.boolValue = keepReadable; serialized.ApplyModifiedPropertiesWithoutUndo(); }
+            using (var serialized = new SerializedObject(mesh))
+            {
+                SerializedProperty readable = serialized.FindProperty("m_IsReadable");
+                if (readable != null && readable.boolValue != keepReadable)
+                { readable.boolValue = keepReadable; serialized.ApplyModifiedPropertiesWithoutUndo(); }
+            }
         }
     }
 }

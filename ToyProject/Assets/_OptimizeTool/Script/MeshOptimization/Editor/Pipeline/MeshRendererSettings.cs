@@ -48,9 +48,11 @@ namespace Common.OptimizeTool.MeshOptimization.Editor
             _staticShadowCaster = source.staticShadowCaster;
             _stitchSeams = source.stitchLightmapSeams;
             // Lightmap parameters and scale have no public property; they live in the serialized renderer.
-            var serialized = new SerializedObject(source);
-            _lightmapParameters = serialized.FindProperty(LightmapParametersProperty)?.objectReferenceValue;
-            _scaleInLightmap = serialized.FindProperty(ScaleInLightmapProperty)?.floatValue ?? 1f;
+            using (var serialized = new SerializedObject(source))
+            {
+                _lightmapParameters = serialized.FindProperty(LightmapParametersProperty)?.objectReferenceValue;
+                _scaleInLightmap = serialized.FindProperty(ScaleInLightmapProperty)?.floatValue ?? 1f;
+            }
         }
 
         private const string LightmapParametersProperty = "m_LightmapParameters";
@@ -90,6 +92,8 @@ namespace Common.OptimizeTool.MeshOptimization.Editor
         /// </summary>
         public void ApplyTo(MeshRenderer target, IReadOnlyList<Material> materials)
         {
+            if (target == null) throw new ArgumentNullException(nameof(target));
+            if (materials == null) throw new ArgumentNullException(nameof(materials));
             var array = new Material[materials.Count];
             for (int i = 0; i < array.Length; i++) array[i] = materials[i];
             target.sharedMaterials = array;
@@ -111,12 +115,14 @@ namespace Common.OptimizeTool.MeshOptimization.Editor
             target.staticShadowCaster = _staticShadowCaster;
             target.stitchLightmapSeams = _stitchSeams;
             GameObjectUtility.SetStaticEditorFlags(target.gameObject, _staticFlags);
-            var serialized = new SerializedObject(target);
-            SerializedProperty parameters = serialized.FindProperty(LightmapParametersProperty);
-            if (parameters != null) parameters.objectReferenceValue = _lightmapParameters;
-            SerializedProperty scale = serialized.FindProperty(ScaleInLightmapProperty);
-            if (scale != null) scale.floatValue = _scaleInLightmap;
-            serialized.ApplyModifiedPropertiesWithoutUndo();
+            using (var serialized = new SerializedObject(target))
+            {
+                SerializedProperty parameters = serialized.FindProperty(LightmapParametersProperty);
+                if (parameters != null) parameters.objectReferenceValue = _lightmapParameters;
+                SerializedProperty scale = serialized.FindProperty(ScaleInLightmapProperty);
+                if (scale != null) scale.floatValue = _scaleInLightmap;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+            }
         }
     }
 }

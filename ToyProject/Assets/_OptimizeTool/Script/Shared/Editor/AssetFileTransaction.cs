@@ -94,11 +94,12 @@ namespace Common.OptimizeTool.Editor
         }
 
         /// <summary>
-        /// Creates every missing folder of a path already accepted by <see cref="ValidateFolder"/> and returns the folders
-        /// it created, outermost first, so a failed save can remove them with <see cref="RemoveEmptyFolders"/>.
+        /// Creates every missing folder of a path that passes <see cref="ValidateFolder"/> and returns the folders it
+        /// created, outermost first, so a failed save can remove them with <see cref="RemoveEmptyFolders"/>.
         /// </summary>
         public static List<string> EnsureFolder(string folder)
         {
+            folder = ValidateFolder(folder);
             var created = new List<string>();
             string current = "Assets";
             string[] parts = folder.Split('/');
@@ -138,12 +139,17 @@ namespace Common.OptimizeTool.Editor
 
         /// <summary>
         /// Saves a staged object at path. An existing asset is overwritten in place so its GUID and references
-        /// survive, and the staged object is destroyed. Returns the persistent object.
+        /// survive, and the staged object is destroyed. Returns the persistent object. An asset of another type at the
+        /// path is never replaced; check the path with <see cref="ValidateOutputTarget"/> before any write.
         /// </summary>
         public static T CreateOrReplace<T>(T staged, string path) where T : Object
         {
             if (staged == null) throw new ArgumentNullException(nameof(staged));
+            path = ValidateAssetPath(path);
             T existing = AssetDatabase.LoadAssetAtPath<T>(path);
+            // CreateAsset would silently replace whatever file is there.
+            if (existing == null && (File.Exists(path) || Directory.Exists(path)))
+                throw new InvalidOperationException($"Another asset occupies the output path: {path}");
             if (existing != null)
             {
                 EditorUtility.CopySerialized(staged, existing);
