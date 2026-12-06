@@ -24,3 +24,5 @@ Unity 프로젝트에서 쓰던 기능을 독립 모듈로 분리하고, `ToyPro
 ## 명령줄 테스트
 
 `Tools/run-transformpath-tests.sh`는 TransformPath EditMode 테스트를 batchmode로 돌립니다. macOS와 Windows(Git Bash)에서 실행합니다. 작업 트리의 스냅샷을 별도 Git worktree에서 열므로 Editor를 연 채로 돌릴 수 있습니다. 인자 하나를 주면 그 이름(정규식, 예: 클래스 이름)에 맞는 테스트만 돌리고, 통과하지 못한 테스트가 하나라도 있으면 0이 아닌 코드로 끝납니다. Unity Hub가 켜져 있어야 하며, 옵션과 시간 제한은 스크립트 첫머리에 있습니다.
+
+`Tools/run-optimizetool-tests.sh`는 같은 방식으로 OptimizeTool EditMode 테스트를 돌리고 같은 인자를 받습니다. 실패하거나 판정하지 못한 테스트가 있거나 테스트가 하나도 돌지 않으면 0이 아닌 코드로 끝납니다. 메뉴로만 시작하는 물리 대 재생 측정은 건너뜀으로 나오며 실패로 세지 않습니다.
