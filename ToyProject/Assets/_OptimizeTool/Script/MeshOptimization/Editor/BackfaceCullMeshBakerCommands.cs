@@ -24,6 +24,7 @@ namespace Common.OptimizeTool.MeshOptimization.Editor
         /// </summary>
         public static Mesh[] BakeBackfaces(this BackfaceCullMeshBaker baker)
         {
+            if (baker == null) throw new ArgumentNullException(nameof(baker));
             MeshSceneEdit edit = MeshSceneEdit.Begin();
             string folder = AssetFileTransaction.ValidateFolder(baker.SavePath);
             float angle = baker.BackfaceCullingAngle;
@@ -71,6 +72,7 @@ namespace Common.OptimizeTool.MeshOptimization.Editor
         /// </summary>
         public static void RestoreOriginalMeshes(this BackfaceCullMeshBaker baker)
         {
+            if (baker == null) throw new ArgumentNullException(nameof(baker));
             MeshSceneEdit edit = MeshSceneEdit.Begin("Restore original meshes");
             // A scene loaded during Play Mode is recorded before the restore takes its Edit Mode result off.
             if (!edit.IsPersistent) PlayModeMeshGuard.RecordLoadedScenes();

@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using UnityEditor;
+using UnityEngine;
 
 namespace Common.OptimizeTool.Benchmark.Editor
 {
@@ -13,6 +14,9 @@ namespace Common.OptimizeTool.Benchmark.Editor
 
         public static void Build()
         {
+            // The plugin is compiled with Xcode's clang against the Metal framework.
+            if (Application.platform != RuntimePlatform.OSXEditor)
+                throw new PlatformNotSupportedException("The Metal GPU timer plugin can only be built in the macOS Editor.");
             const string source = "Assets/_OptimizeTool/Dev/Editor/Native/OptimizeToolGpuTimer.mm";
             Directory.CreateDirectory(Path.GetDirectoryName(PluginPath));
             string headers = Path.Combine(EditorApplication.applicationContentsPath, "PluginAPI");

@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Aggregate independent mode blocks; bootstrap paired round medians, not individual correlated frames."""
-import argparse, json, math, random, statistics
+import argparse, json, math, random, statistics, sys
 from collections import defaultdict
 from pathlib import Path
+
+# The scripts live under Assets; a __pycache__ folder there would be imported by Unity.
+sys.dont_write_bytecode = True
 from capture_validation import MODE_COUNT, load_capture
 
 NAMES = ['Original', 'Combined', 'Backface', 'Occlusion']

@@ -33,6 +33,7 @@ namespace Common.OptimizeTool.Samples
         private Font _font;
         private Button _recordButton, _compareButton, _resetButton;
         private Text _keyboardHelp;
+        private RectTransform _cameraHelp;
         private RectTransform _panelRect;
         private readonly List<Button> _featureButtons = new List<Button>();
         private readonly List<Image> _featureButtonImages = new List<Image>();
@@ -76,6 +77,7 @@ namespace Common.OptimizeTool.Samples
             _statusText = _panelRoot.GetComponentInChildren<Text>(true);
             _activeFeatureText = _panelRoot.Find("Active Feature").GetComponent<Text>();
             _keyboardHelp = _panelRoot.Find("Keyboard Help").GetComponent<Text>();
+            _cameraHelp = (RectTransform)_panelRoot.Find("Camera Help");
             _recordButton = FindButton("RECORD");
             _compareButton = FindButton("COMPARE");
             _resetButton = FindButton("RESET");
@@ -225,7 +227,7 @@ namespace Common.OptimizeTool.Samples
                 9,
                 MUTED_TEXT_COLOR,
                 TextAnchor.MiddleLeft);
-            CreateText(
+            _cameraHelp = CreateText(
                 _panelRoot,
                 "Camera Help",
                 CAMERA_HELP,
@@ -233,7 +235,7 @@ namespace Common.OptimizeTool.Samples
                 new Vector2(CONTENT_WIDTH, 14f),
                 9,
                 MUTED_TEXT_COLOR,
-                TextAnchor.MiddleLeft);
+                TextAnchor.MiddleLeft).rectTransform;
 
             EnsureEventSystem();
             BindControls();
@@ -280,8 +282,7 @@ namespace Common.OptimizeTool.Samples
             _statusText.fontSize = physics ? 12 : 10;
             _keyboardHelp.rectTransform.anchoredPosition = new Vector2(16f, physics ? -414f : -306f);
             _keyboardHelp.text = physics ? PHYSICS_KEYBOARD_HELP : MESH_KEYBOARD_HELP;
-            _panelRoot.Find("Camera Help").GetComponent<RectTransform>().anchoredPosition
-                = new Vector2(16f, physics ? -430f : -322f);
+            _cameraHelp.anchoredPosition = new Vector2(16f, physics ? -430f : -322f);
             for (int i = 0; i < _featureButtonImages.Count; i++)
             {
                 _featureButtonImages[i].color = i == _controller.ActiveIndex
@@ -321,6 +322,9 @@ namespace Common.OptimizeTool.Samples
             colors.pressedColor = Color.Lerp(color, Color.black, 0.18f);
             colors.selectedColor = colors.highlightedColor;
             button.colors = colors;
+            // A clicked button must not stay selected: Space and Enter would press it again as Submit, and the
+            // camera keys would move the selection.
+            button.navigation = new Navigation { mode = Navigation.Mode.None };
             CreateText(buttonObject.transform, "Label", label, Vector2.zero, size, 10, Color.white, TextAnchor.MiddleCenter);
             return button;
         }
@@ -330,7 +334,7 @@ namespace Common.OptimizeTool.Samples
             GameObject textObject = new GameObject(name, typeof(RectTransform), typeof(Text));
             textObject.transform.SetParent(parent, false);
             textObject.TryGetComponent(out Text text);
-            text.font = _font != null ? _font : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            text.font = _font;
             text.text = value;
             text.fontSize = fontSize;
             text.color = color;
@@ -345,7 +349,7 @@ namespace Common.OptimizeTool.Samples
 
         private void ConfigureText(Text text, Vector2 position, Vector2 size, int fontSize, Color color)
         {
-            text.font = _font != null ? _font : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            text.font = _font;
             text.fontSize = fontSize;
             text.color = color;
             text.alignment = TextAnchor.UpperLeft;

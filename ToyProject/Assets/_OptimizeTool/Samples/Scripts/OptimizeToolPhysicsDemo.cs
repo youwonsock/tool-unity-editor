@@ -40,6 +40,9 @@ namespace Common.OptimizeTool.Samples
         public int ComparisonSampleCount { get; private set; }
         public Transform View => _view;
         public GameObject SavedPrefab => _savedPrefab;
+        /// <summary>The saved prefab's clip, or null when there is no prefab or it has no Animation.</summary>
+        public AnimationClip SavedClip
+            => _savedPrefab != null && _savedPrefab.TryGetComponent(out Animation animation) ? animation.clip : null;
         internal int SourceBodyCount => _bodies.Length;
         public string LastError { get; private set; }
         internal bool FailedDuringRecording { get; private set; }
@@ -54,6 +57,7 @@ namespace Common.OptimizeTool.Samples
         private Pose[] _referencePoses;
         private Coroutine _routine;
         private bool _running, _released;
+        private readonly WaitForFixedUpdate _afterPhysicsStep = new WaitForFixedUpdate();
 
         private void OnEnable() => SetReloadCleanup(true);
 
@@ -113,10 +117,7 @@ namespace Common.OptimizeTool.Samples
             StopRoutine();
             ResetSource();
             DestroyPlayback();
-            Elapsed = 0f;
-            MaxPositionError = 0f;
-            MaxRotationError = 0f;
-            ComparisonSampleCount = 0;
+            ResetProgress();
             _takeStarted = false;
             SetState(DemoState.Recording);
             try
@@ -181,10 +182,7 @@ namespace Common.OptimizeTool.Samples
             ResetSource();
             try { CreatePlayback(); }
             catch (Exception exception) { Fail(exception); return; }
-            Elapsed = 0f;
-            MaxPositionError = 0f;
-            MaxRotationError = 0f;
-            ComparisonSampleCount = 0;
+            ResetProgress();
             SetState(DemoState.Comparing);
             _routine = StartCoroutine(ComparePhysics());
         }
@@ -193,7 +191,7 @@ namespace Common.OptimizeTool.Samples
         {
             try
             {
-                yield return new WaitForFixedUpdate();
+                yield return _afterPhysicsStep;
                 double started = Time.fixedTimeAsDouble;
                 float length;
                 try
@@ -205,7 +203,7 @@ namespace Common.OptimizeTool.Samples
                 catch (Exception exception) { Fail(exception); yield break; }
                 while (Elapsed < length)
                 {
-                    yield return new WaitForFixedUpdate();
+                    yield return _afterPhysicsStep;
                     try
                     {
                         Elapsed = Mathf.Min((float)(Time.fixedTimeAsDouble - started), length);
@@ -257,10 +255,7 @@ namespace Common.OptimizeTool.Samples
             if (IsBusy) return;
             StopRoutine();
             ResetSource();
-            Elapsed = 0f;
-            MaxPositionError = 0f;
-            MaxRotationError = 0f;
-            ComparisonSampleCount = 0;
+            ResetProgress();
             SetState(DemoState.Ready);
             if (_savedPrefab != null)
             {
@@ -268,6 +263,14 @@ namespace Common.OptimizeTool.Samples
                 catch (Exception exception) { Fail(exception); }
             }
             UpdateSourceLabel();
+        }
+
+        private void ResetProgress()
+        {
+            Elapsed = 0f;
+            MaxPositionError = 0f;
+            MaxRotationError = 0f;
+            ComparisonSampleCount = 0;
         }
 
         public void SetPresentationActive(bool active)
@@ -294,7 +297,7 @@ namespace Common.OptimizeTool.Samples
                 LoadSavedRecording();
                 if (!HasRecordingReference)
                     throw new InvalidOperationException("Recording reference is required; RECORD a new take before comparing.");
-                _recordingReference.Validate(_savedPrefab.GetComponent<Animation>().clip);
+                _recordingReference.Validate(SavedClip);
                 _referenceSource = new Transform[_recordingReference.TrackCount];
                 _referencePlayback = new Transform[_referenceSource.Length];
                 _referencePoses = new Pose[_referenceSource.Length];
@@ -319,7 +322,7 @@ namespace Common.OptimizeTool.Samples
         {
 #if UNITY_EDITOR
             if (_savedPrefab == null) _savedPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(RecordingPrefabPath);
-            AnimationClip clip = _savedPrefab != null ? _savedPrefab.GetComponent<Animation>()?.clip : null;
+            AnimationClip clip = SavedClip;
             string path = clip != null ? AssetDatabase.GetAssetPath(clip) : null;
             _recordingReference = string.IsNullOrEmpty(path) ? null
                 : AssetDatabase.LoadAssetAtPath<PhysicsRecordingReference>(PhysicsRecordingReference.AssetPathForClip(path));

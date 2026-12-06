@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Run predeclared, interleaved queued/drained GPU conditions in separate Players."""
-import argparse,fcntl,json,subprocess,sys
+import sys
+
+if sys.platform != 'darwin':
+    sys.exit('This suite drives a macOS Player and runs only on macOS.')
+
+import argparse,fcntl,json,subprocess
 from pathlib import Path
 
 p=argparse.ArgumentParser()

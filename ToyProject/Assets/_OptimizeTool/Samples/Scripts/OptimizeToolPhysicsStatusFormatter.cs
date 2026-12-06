@@ -25,7 +25,7 @@ namespace Common.OptimizeTool.Samples
                 ? $"Peak recorded-pose delta: {demo.MaxPositionError:0.000000} m / {demo.MaxRotationError:0.000} deg\n"
                     + $"Checked {demo.ComparisonSampleCount} / {demo.RecordingReference.ObservationCount} original physics observations.\n"
                 : "RECORD a take to create its required comparison reference.\n";
-            AnimationClip clip = demo.SavedPrefab != null ? demo.SavedPrefab.GetComponent<Animation>()?.clip : null;
+            AnimationClip clip = demo.SavedClip;
             float duration = recording || recordingFailed || clip == null ? demo.Duration : clip.length;
             return $"{demo.State.ToString().ToUpperInvariant()}   {demo.Elapsed:0.00} / {duration:0.00} s\n"
                 + source + "\nRIGHT  RECORDED PREFAB    0 Rigidbodies\n\n"

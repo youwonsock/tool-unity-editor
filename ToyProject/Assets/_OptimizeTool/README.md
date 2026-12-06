@@ -10,7 +10,7 @@
 | 개발 | 유원석 (You Won Sock) · [GitHub](https://github.com/youwonsock) · qazwsx233434@gmail.com |
 | 환경 | Unity 2023.2.20f1, C#, URP 16.0.6 (샘플과 측정만 URP 사용) |
 | 예제 | `Samples/Scenes/OptimizeToolSample.unity` (`1~4` Mesh 모드, `5` 물리 녹화) |
-| 테스트 | EditMode 48개, 약 8초 (`Dev/Tests`, Play Mode 녹화 포함) |
+| 테스트 | EditMode 73개, 약 17초 (`Dev/Tests`, Play Mode의 녹화·Mesh 명령·샘플 씬 포함) |
 | 문서 | 구현 세부와 동작 규칙은 [TechnicalNotes.md](Docs/TechnicalNotes.md) |
 
 <p align="center">
@@ -119,7 +119,7 @@
 
 ## 시작하기
 
-1. `Tools > OptimizeTool > Build Showcase Assets`로 비교용 결과를 만듭니다. 선택 오브젝트는 필요 없습니다.
+1. 비교용 결과(결합·베이크한 Mesh와 녹화 take)는 저장소에 들어 있어 따로 만들 필요가 없습니다. 샘플 배치나 설정을 바꿨을 때만 `Tools > OptimizeTool > Build Showcase Assets`로 다시 만듭니다. 선택 오브젝트는 필요 없습니다.
 2. `Samples/Scenes/OptimizeToolSample.unity`를 Play합니다. `1~4`로 Original / Combined / Backface / Occlusion을, `5`로 PHYSICS 모드를 봅니다.
 3. PHYSICS 모드에서 **RECORD**(`C`)는 6개 Rigidbody의 낙하 3.2초를 녹화하고, **COMPARE**(`P`)는 원본과 저장된 Prefab을 같은 시간축으로 재생해 최대 차이를 보여 줍니다.
 4. `F`는 베이크 시점으로 카메라를 되돌립니다. 우클릭 자유 카메라로 다른 각도에서도 볼 수 있습니다.
@@ -188,13 +188,14 @@ Debug.Log($"{m.KeyCount} keys, max error {m.MaxPositionError * 1000f:F1} mm / {m
 
 ## 테스트
 
-`Window > General > Test Runner`의 EditMode에서 `Common.OptimizeTool.Tests`를 실행합니다(48개, 약 8초).
+`Window > General > Test Runner`의 EditMode에서 `Common.OptimizeTool.Tests`를 실행합니다(73개, 약 17초). 명령줄에서는 저장소 루트의 `Tools/run-optimizetool-tests.sh`가 같은 테스트를 batchmode로 돌립니다([명령줄 테스트](../../../README.md#명령줄-테스트)).
 
 | 범주 | 확인하는 것 |
 | --- | --- |
-| Shared | 경로 규칙, GUID를 유지한 교체, 실패 시 파일과 `.meta` 복원, 만든 빈 폴더만 정리 |
-| Mesh | 직교·원근·음수 Scale·관찰 방향의 Backface, 채널 채우기와 32비트 인덱스, Occlusion(뒤의 Collider, LayerMask), 결합·복원·Undo 한 단계·덮어쓰기·실패 롤백, Baker의 원본 재베이크와 Undo 뒤 재베이크, README 표의 수량(계산과 저장된 샘플 Mesh 둘 다) |
-| Physics | 축약한 클립과 실제로 저장한 `.anim`을 Unity로 재생해 모든 track·녹화 스텝이 허용치 안인지, 활성 계단 커브, 종료 시각 보간, 의존 순서대로의 물리 제거, Play Mode 실제 녹화와 실패 경로, 녹화 중 생긴 바디 |
+| Shared | 경로 규칙, GUID를 유지한 교체, 다른 형식의 에셋이 차지한 경로 거부, 실패 시 파일과 `.meta` 복원, 만든 빈 폴더만 정리 |
+| Mesh | 직교·원근·음수 Scale·관찰 방향의 Backface, 채널 채우기와 32비트 인덱스, Occlusion(뒤의 Collider, LayerMask), 결합·복원·Undo 한 단계·덮어쓰기·실패 롤백, Baker의 원본 재베이크와 Undo 뒤 재베이크, 라이트맵 타일 배치, 재빌드 때 입력에서 빠진 소스의 복원, Play Mode의 결합·복원과 Edit Mode 결과 보호, README 표의 수량(계산과 저장된 샘플 Mesh 둘 다) |
+| Physics | 축약한 클립과 실제로 저장한 `.anim`을 Unity로 재생해 모든 track·녹화 스텝이 허용치 안인지, 활성 계단 커브, 종료 시각 보간, 의존 순서대로의 물리 제거, Play Mode 실제 녹화와 실패 경로, 비활성화·취소로 끝난 take, 덮어쓰기의 GUID 유지, Generic 형식, 녹화 중 생긴 바디 |
+| Samples | 샘플 씬이 Play Mode에서 오류 없이 시작해 다섯 모드를 보여 주는지, 패널 버튼이 클릭 뒤 선택되어 Space·Enter로 다시 눌리지 않는지 |
 
 물리 대 재생 측정(`PhysicsPlaybackBenchmark`)은 `Tools > OptimizeTool > Benchmark > Measure Physics vs Playback`으로 시작하고, 결과를 `Library/OptimizeToolBenchmarks/physics-playback.json`과 Console에 남깁니다. 어셈블리 전체를 실행하면 이 측정은 건너뜀(Ignored)으로 표시됩니다.
 
@@ -209,7 +210,7 @@ Debug.Log($"{m.KeyCount} keys, max error {m.MaxPositionError * 1000f:F1} mm / {m
 
 - 세 경우(각각, 둘 다) 모두 Unity 2023.2.20f1 빈 프로젝트에서 컴파일과 컴포넌트 추가를 확인했습니다.
 - 공용 Editor 어셈블리 이름 `Common.OptimizeTool.Editor`가 옮길 프로젝트에 없어야 합니다.
-- `Samples/`(UGUI와 URP 필요)와 `Dev/`(벤치마크와 테스트)는 옮기지 않아도 됩니다.
+- `Samples/`(UGUI, URP, 기존 Input Manager 필요)와 `Dev/`(벤치마크와 테스트)는 옮기지 않아도 됩니다.
 
 ## 구조
 
@@ -236,6 +237,7 @@ _OptimizeTool/
 
 ## 측정 재현
 
-- **Mesh, Editor:** `Tools > OptimizeTool > Benchmark > Build Scale Benchmark Scene`으로 씬을 만들고 Play한 뒤 `Capture Editor Play Mode`를 실행합니다. Console에 나온 폴더를 `_OptimizeTool` 폴더에서 `python3 Docs/Performance/analyze_benchmark.py --output summary.json <폴더>`로 요약합니다. 규모는 Play 중 `Q/E`로 바꿉니다.
-- **Mesh, Player:** `Build macOS Development Player`(macOS 타깃, Apple Silicon)로 빌드한 앱을 `Docs/Performance/run_player_benchmark.py`로 돌리고 `summarize_player_benchmark.py`로 요약합니다. 조건과 결과 형식은 TechnicalNotes의 [벤치마크](Docs/TechnicalNotes.md#벤치마크)에 있습니다.
+- **Mesh, Editor:** `Tools > OptimizeTool > Benchmark > Build Scale Benchmark Scene`으로 씬을 만들고 Play한 뒤 `Capture Editor Play Mode`를 실행합니다. Console에 나온 폴더를 `_OptimizeTool` 폴더에서 `python3 Docs/Performance/analyze_benchmark.py --output <폴더>/summary.json <폴더>`로 요약합니다(Windows에서는 `python3` 대신 `python`이나 `py -3`). 요약 파일을 `Assets` 아래에 쓰면 Unity가 에셋으로 가져오므로 캡처 폴더에 둡니다. 규모는 Play 중 `Q/E`로 바꿉니다.
+- **Mesh, Player:** `Build macOS Development Player`(macOS 타깃, Apple Silicon)로 빌드한 앱을 `Docs/Performance/run_player_benchmark.py`로 돌리고 `summarize_player_benchmark.py`로 요약합니다. 실행 스크립트는 macOS에서만 돌고, 요약 스크립트는 OS를 가리지 않습니다. 조건과 결과 형식은 TechnicalNotes의 [벤치마크](Docs/TechnicalNotes.md#벤치마크)에 있습니다.
+- **GPU, Player:** `Build GPU Benchmark Scene`과 `Build macOS GPU Benchmark Player`로 만든 앱을 `Docs/Performance/run_gpu_benchmark_suite.py --app <앱> --output <폴더>`로 돌립니다. macOS Command Line Tools가 필요하며, 절차는 같은 절에 있습니다.
 - **물리 대 재생:** `Tools > OptimizeTool > Benchmark > Measure Physics vs Playback`을 실행합니다(약 30초, Play Mode에 들어갔다 나옵니다).

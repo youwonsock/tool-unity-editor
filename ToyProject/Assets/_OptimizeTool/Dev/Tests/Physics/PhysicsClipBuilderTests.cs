@@ -153,6 +153,39 @@ namespace Common.OptimizeTool.Tests
             Assert.That(take.IsDue(0.0499f, 0.05f, 0.0002f), Is.True, "Within the tolerance of the interval.");
         }
 
+        [Test]
+        public void HeldStepIsRecordedOnlyWhenTheTakeEndsOnIt()
+        {
+            var take = new PhysicsTake(Paths);
+            take.Capture(0f, _tracks);
+            _tracks[1].localPosition = Vector3.right;
+            take.Hold(Step, _tracks);
+            _tracks[1].localPosition = Vector3.right * 2f;
+            take.Hold(2f * Step, _tracks);
+            Assert.That(take.FrameCount, Is.EqualTo(1), "A held step is not a frame yet.");
+
+            take.CommitHeld();
+            take.CommitHeld();
+
+            Assert.That(take.FrameCount, Is.EqualTo(2), "Only the last held step, and only once.");
+            Assert.That(take.Duration, Is.EqualTo(2f * Step));
+            Assert.That(take.PoseAt(1, 1).position, Is.EqualTo(Vector3.right * 2f));
+        }
+
+        [Test]
+        public void GenericFormatBuildsAClipForAnAnimator()
+        {
+            PhysicsTake take = Record(30, NoisyFlight);
+            var settings = new PhysicsTakeSettings("Assets/Unused", "Take", false, false, 0.005f, 0.5f, 0f, false,
+                PhysicsClipFormat.Generic);
+
+            PhysicsClip built = PhysicsClipBuilder.Build(take, settings);
+            _owned.Add(built.Clip);
+
+            Assert.That(built.Clip.legacy, Is.False);
+            Assert.That(built.Clip.length, Is.EqualTo(take.Duration).Within(1e-5f));
+        }
+
         private PhysicsTake Record(int frames, Action<int, float> pose)
         {
             var take = new PhysicsTake(Paths);

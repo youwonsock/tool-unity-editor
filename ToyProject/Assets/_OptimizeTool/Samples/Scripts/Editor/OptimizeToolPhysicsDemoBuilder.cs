@@ -120,11 +120,8 @@ namespace Common.OptimizeTool.Samples.Editor
         {
             var controller = new SerializedObject(root.GetComponent<OptimizeToolOverviewController>());
             SerializedProperty groups = controller.FindProperty("_featureGroups");
-            SerializedProperty names = controller.FindProperty("_featureNames");
             groups.arraySize = OptimizeToolSampleModes.Count;
-            names.arraySize = OptimizeToolSampleModes.Count;
             groups.GetArrayElementAtIndex(OptimizeToolSampleModes.Physics).objectReferenceValue = group;
-            names.GetArrayElementAtIndex(OptimizeToolSampleModes.Physics).stringValue = OptimizeToolSampleModes.All[OptimizeToolSampleModes.Physics].Name;
             controller.FindProperty("_physicsDemo").objectReferenceValue = root.GetComponent<OptimizeToolPhysicsDemo>();
             controller.ApplyModifiedPropertiesWithoutUndo();
         }

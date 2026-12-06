@@ -11,13 +11,11 @@ namespace Common.OptimizeTool.Samples
     public sealed class OptimizeToolOverviewController : MonoBehaviour
     {
         [SerializeField] private GameObject[] _featureGroups;
-        [SerializeField] private string[] _featureNames = DefaultNames();
         [SerializeField] private OptimizeToolOverviewBoard _board;
         [SerializeField] private OptimizeToolFreeCamera _freeCamera;
         [SerializeField] private Transform _bakeView;
         [SerializeField] private OptimizeToolPhysicsDemo _physicsDemo;
 
-        private MeshSampleMetrics[] _metrics;
         private int _activeIndex;
         private bool _isInitialized;
         private Exception _fault;
@@ -27,13 +25,6 @@ namespace Common.OptimizeTool.Samples
         private bool _lastCanCompare;
         private bool _lastHadPhysicsDemo;
         public event Action PresentationChanged;
-
-        private static string[] DefaultNames()
-        {
-            var names = new string[OptimizeToolSampleModes.Count];
-            for (int i = 0; i < names.Length; i++) names[i] = OptimizeToolSampleModes.All[i].Name;
-            return names;
-        }
 
         public bool IsInitialized => _isInitialized;
         public bool IsFaulted => _fault != null;
@@ -65,22 +56,20 @@ namespace Common.OptimizeTool.Samples
             {
                 if (_featureGroups == null || _featureGroups.Length != OptimizeToolSampleModes.Count)
                     throw new ArgumentException("Rebuild the Physics Recorder demo to assign five result groups.", nameof(_featureGroups));
-                if (_featureNames == null || _featureNames.Length != _featureGroups.Length || _physicsDemo == null)
-                    throw new ArgumentException("OptimizeTool overview requires five names and a Physics Recorder demo.");
+                if (_physicsDemo == null)
+                    throw new ArgumentException("Rebuild the Physics Recorder demo to assign it to the overview.", nameof(_physicsDemo));
                 if (_bakeView == null)
                     throw new InvalidOperationException("Rebuild the showcase assets to assign the bake view.");
                 if (_board == null)
                     throw new InvalidOperationException("OptimizeTool overview requires a serialized board reference.");
-                _metrics = new MeshSampleMetrics[FeatureCount];
                 for (int i = 0; i < _featureGroups.Length; i++)
-                {
                     if (_featureGroups[i] == null)
                         throw new InvalidOperationException($"OptimizeTool result group {i} is missing.");
-                    _metrics[i] = MeshSampleMetrics.Capture(_featureGroups[i]);
-                }
-                if (_metrics[0].Renderers != 9 || _metrics[1].Renderers != 1)
+                var metrics = new MeshSampleMetrics[OptimizeToolSampleModes.MeshCount];
+                for (int i = 0; i < metrics.Length; i++) metrics[i] = MeshSampleMetrics.Capture(_featureGroups[i]);
+                if (metrics[OptimizeToolSampleModes.Original].Renderers != 9 || metrics[OptimizeToolSampleModes.Combined].Renderers != 1)
                     throw new ArgumentException("OptimizeTool overview expects 9 original renderers and 1 combined renderer.");
-                CacheMeshBoardText();
+                CacheMeshBoardText(metrics);
                 _isInitialized = true;
                 SetVisible(OptimizeToolSampleModes.Original);
             }
@@ -94,9 +83,9 @@ namespace Common.OptimizeTool.Samples
         public string GetFeatureName(int index)
         {
             ThrowIfUnavailable();
-            if (index < 0 || index >= _featureNames.Length)
+            if (index < 0 || index >= OptimizeToolSampleModes.Count)
                 throw new ArgumentOutOfRangeException(nameof(index));
-            return _featureNames[index];
+            return OptimizeToolSampleModes.All[index].Name;
         }
 
         public void SelectFeature(int index)
@@ -104,7 +93,7 @@ namespace Common.OptimizeTool.Samples
             ThrowIfUnavailable();
             if (index < 0 || index >= FeatureCount) throw new ArgumentOutOfRangeException(nameof(index));
             if ((_physicsDemo != null && _physicsDemo.IsBusy) || index == _activeIndex) return;
-            bool changingPhysics = index != _activeIndex && (index == OptimizeToolSampleModes.Physics || _activeIndex == OptimizeToolSampleModes.Physics);
+            bool changingPhysics = index == OptimizeToolSampleModes.Physics || _activeIndex == OptimizeToolSampleModes.Physics;
             SetVisible(index);
             if (changingPhysics) UseBakeView();
             RenderBoard();
@@ -117,14 +106,11 @@ namespace Common.OptimizeTool.Samples
             Transform view = _activeIndex == OptimizeToolSampleModes.Physics && _physicsDemo != null
                 ? _physicsDemo.View : _bakeView;
             if (_freeCamera == null) return;
-            if (_activeIndex == OptimizeToolSampleModes.Physics && TryGetActiveBounds(out Bounds bounds) && Camera.main != null)
+            if (_activeIndex == OptimizeToolSampleModes.Physics && TryGetActiveBounds(out Bounds bounds)
+                && _freeCamera.TryGetFitDistance(bounds.extents.magnitude, out float fit))
             {
                 // Keep both arenas visible in portrait Game Views as well as landscape.
-                Camera camera = Camera.main;
-                float halfFov = camera.fieldOfView * 0.5f * Mathf.Deg2Rad;
-                float halfAngle = Mathf.Atan(Mathf.Tan(halfFov) * Mathf.Min(1f, camera.aspect));
-                float distance = Mathf.Max(Vector3.Distance(view.position, bounds.center),
-                    bounds.extents.magnitude / Mathf.Sin(halfAngle) + 0.5f);
+                float distance = Mathf.Max(Vector3.Distance(view.position, bounds.center), fit + 0.5f);
                 _freeCamera.SetPose(bounds.center - view.forward * distance, view.rotation);
             }
             else _freeCamera.SetPose(view.position, view.rotation);
@@ -142,7 +128,7 @@ namespace Common.OptimizeTool.Samples
         private void Update()
         {
             ThrowIfUnavailable();
-            for (int i = 0; i < FeatureCount && i < 9; i++)
+            for (int i = 0; i < FeatureCount; i++)
                 if (Input.GetKeyDown((KeyCode)((int)KeyCode.Alpha1 + i))) SelectFeature(i);
             if (_activeIndex == OptimizeToolSampleModes.Physics && _physicsDemo != null)
             {
@@ -197,16 +183,16 @@ namespace Common.OptimizeTool.Samples
             return true;
         }
 
-        private void CacheMeshBoardText()
+        private void CacheMeshBoardText(MeshSampleMetrics[] metrics)
         {
-            var metrics = new StringBuilder("MODE                         R / V / TRI\n");
-            for (int i = 0; i < OptimizeToolSampleModes.MeshCount; i++)
-                metrics.AppendLine($"{_featureNames[i]}: {_metrics[i].Renderers} / {_metrics[i].Vertices} / {_metrics[i].Triangles}");
-            _meshBoardText = new string[OptimizeToolSampleModes.MeshCount];
+            var table = new StringBuilder("MODE                         R / V / TRI\n");
+            for (int i = 0; i < metrics.Length; i++)
+                table.AppendLine($"{OptimizeToolSampleModes.All[i].Name}: {metrics[i].Renderers} / {metrics[i].Vertices} / {metrics[i].Triangles}");
+            _meshBoardText = new string[metrics.Length];
             for (int i = 0; i < _meshBoardText.Length; i++)
             {
-                float reduction = _metrics[0].Triangles == 0 ? 0 : 100f * (1f - (float)_metrics[i].Triangles / _metrics[0].Triangles);
-                _meshBoardText[i] = metrics + $"\nActive triangle reduction: {reduction:0.0}%\n"
+                float reduction = metrics[0].Triangles == 0 ? 0 : 100f * (1f - (float)metrics[i].Triangles / metrics[0].Triangles);
+                _meshBoardText[i] = table + $"\nActive triangle reduction: {reduction:0.0}%\n"
                     + "Counts describe geometry, not measured draw calls.\n"
                     + "Culling is baked for BAKE VIEW; moving reveals removed geometry.\n"
                     + "PHYSICS records and compares live motion in the Editor.";

@@ -2661,12 +2661,6 @@ MonoBehaviour:
   - {fileID: 6343083162184796626}
   - {fileID: 898261609051718784}
   - {fileID: 5212397713528525324}
-  _featureNames:
-  - Original Meshes
-  - Combined Mesh
-  - Backface Bake
-  - Occlusion Bake
-  - Physics Recorder
   _board: {fileID: 5520191098457446479}
   _freeCamera: {fileID: 0}
   _bakeView: {fileID: 2236796942350838977}

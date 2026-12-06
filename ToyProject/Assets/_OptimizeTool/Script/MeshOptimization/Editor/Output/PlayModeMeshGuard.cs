@@ -13,10 +13,10 @@ namespace Common.OptimizeTool.MeshOptimization.Editor
     /// through its Prefabs) and every <c>.asset</c> mesh a MeshFilter of a loaded scene shows, inactive objects included,
     /// is recorded. The file covers objects whose MeshFilter no longer shows the asset in Play Mode, such as statically
     /// batched ones, or that Awake moved to DontDestroyOnLoad; the MeshFilters cover unsaved changes. A scene loaded
-    /// during Play Mode is recorded at the next Play Mode command, before that command changes anything. Other assets, such as the outputs of earlier Play Mode saves, are ordinary outputs
-    /// and follow the usual overwrite rule. The record lives in
-    /// <see cref="SessionState"/>, so a domain reload during Play Mode, such as a script change with Recompile And Continue
-    /// Playing, keeps it; it is cleared when Play Mode ends.
+    /// during Play Mode is recorded at the next Play Mode command, before that command changes anything. Other assets,
+    /// such as the outputs of earlier Play Mode saves, are ordinary outputs and follow the usual overwrite rule. The
+    /// record lives in <see cref="SessionState"/>, so a domain reload during Play Mode, such as a script change with
+    /// Recompile And Continue Playing, keeps it; it is cleared when Play Mode ends.
     /// </summary>
     [InitializeOnLoad]
     internal static class PlayModeMeshGuard

@@ -15,7 +15,11 @@ namespace Common.OptimizeTool.MeshOptimization.Editor
     public static class MeshCombinerCommands
     {
         /// <summary>Creates in-memory results only. Dispose the result after saving or inspecting it.</summary>
-        public static MeshBuildResult BuildMeshes(this MeshCombiner combiner) => Build(combiner, combiner.CreateSettings());
+        public static MeshBuildResult BuildMeshes(this MeshCombiner combiner)
+        {
+            if (combiner == null) throw new ArgumentNullException(nameof(combiner));
+            return Build(combiner, combiner.CreateSettings());
+        }
 
         /// <summary>
         /// Saves the combined meshes as assets and applies the scene output. In Play Mode the scene output is temporary
@@ -23,6 +27,7 @@ namespace Common.OptimizeTool.MeshOptimization.Editor
         /// </summary>
         public static Mesh[] CombineAndSaveMeshes(this MeshCombiner combiner)
         {
+            if (combiner == null) throw new ArgumentNullException(nameof(combiner));
             string folder = AssetFileTransaction.ValidateFolder(combiner.SavePath);
             AssetFileTransaction.ValidateFileName(combiner.MeshName);
             if (combiner.CreateSceneOutput) MeshSceneOutput.RequireReplaceable(combiner.GeneratedRoot);
@@ -64,6 +69,7 @@ namespace Common.OptimizeTool.MeshOptimization.Editor
         /// </summary>
         public static void RestoreSources(this MeshCombiner combiner)
         {
+            if (combiner == null) throw new ArgumentNullException(nameof(combiner));
             MeshSceneEdit edit = MeshSceneEdit.Begin("Restore combined sources");
             // A scene loaded during Play Mode is recorded before Restore removes its Edit Mode result.
             if (!edit.IsPersistent) PlayModeMeshGuard.RecordLoadedScenes();

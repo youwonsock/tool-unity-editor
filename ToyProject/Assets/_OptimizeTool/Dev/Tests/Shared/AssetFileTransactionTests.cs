@@ -105,6 +105,27 @@ namespace Common.OptimizeTool.Tests
             Assert.That(AssetDatabase.IsValidFolder(outer), Is.True, "A folder that holds an asset stays.");
         }
 
+        [Test]
+        public void FolderCreationChecksThePathItself()
+        {
+            Assert.Throws<ArgumentException>(() => AssetFileTransaction.EnsureFolder("Outside/Folder"));
+            Assert.That(AssetDatabase.IsValidFolder("Assets/Folder"), Is.False, "Nothing is created for a rejected path.");
+        }
+
+        [Test]
+        public void ReplacingNeverOverwritesAnAssetOfAnotherType()
+        {
+            string path = CreateMesh("Occupied", 3);
+            var clip = new AnimationClip();
+            try
+            {
+                Assert.That(() => AssetFileTransaction.CreateOrReplace(clip, path),
+                    Throws.InvalidOperationException.With.Message.Contains("occupies"));
+                Assert.That(AssetDatabase.LoadAssetAtPath<Mesh>(path), Is.Not.Null, "The mesh is still there.");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(clip); }
+        }
+
         private static string CreateMesh(string name, int vertices)
         {
             AssetFileTransaction.EnsureFolder(Folder);
