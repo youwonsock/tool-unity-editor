@@ -193,6 +193,140 @@ namespace Common.OptimizeTool.Tests
             }
         }
 
+        [Test]
+        public void SingleMeshOutputHasOneSubmeshPerMaterial()
+        {
+            OptimizeToolTestScene.Set(_combiner, s => s.FindProperty("_combineAllIntoSingleMesh").boolValue = true);
+
+            Mesh[] saved = _combiner.CombineAndSaveMeshes();
+
+            Assert.That(saved.Length, Is.EqualTo(1));
+            Assert.That(AssetDatabase.GetAssetPath(saved[0]), Is.EqualTo(Folder + "/Combined.asset"), "No index in the name.");
+            Assert.That(saved[0].subMeshCount, Is.EqualTo(2));
+            Assert.That(OptimizeToolTestScene.TriangleCount(saved[0]), Is.EqualTo(48));
+            MeshRenderer output = GeneratedRoot().GetComponentInChildren<MeshRenderer>();
+            Assert.That(output.sharedMaterials, Is.EqualTo(new[] { _sources[0].sharedMaterial, _other }));
+        }
+
+        [Test]
+        public void ChildWithARendererTheUserDisabledIsLeftOut()
+        {
+            _sources[2].enabled = false;
+
+            Mesh[] saved = _combiner.CombineAndSaveMeshes();
+
+            Assert.That(OptimizeToolTestScene.TriangleCount(saved[0]), Is.EqualTo(24), "Two of the three cubes of the first material.");
+            AssertWarning("disabled Renderer");
+
+            // The sources this bake disabled are still inputs of the next one.
+            OptimizeToolTestScene.Set(_combiner, s => s.FindProperty("_overwriteExistingAssets").boolValue = true);
+            saved = _combiner.CombineAndSaveMeshes();
+            Assert.That(OptimizeToolTestScene.TriangleCount(saved[0]), Is.EqualTo(24));
+
+            _combiner.RestoreSources();
+            Assert.That(_sources[0].enabled, Is.True);
+            Assert.That(_sources[2].enabled, Is.False, "Restore gives back only what the combiner disabled.");
+        }
+
+        [Test]
+        public void RebuildRestoresASourceThatIsNoLongerAnInput()
+        {
+            _combiner.CombineAndSaveMeshes();
+            _sources[1].transform.SetParent(null);
+            OptimizeToolTestScene.Set(_combiner, s => s.FindProperty("_overwriteExistingAssets").boolValue = true);
+
+            Mesh[] saved = _combiner.CombineAndSaveMeshes();
+
+            Assert.That(OptimizeToolTestScene.TriangleCount(saved[0]), Is.EqualTo(24));
+            Assert.That(_sources[1].enabled, Is.True, "The dropped source shows itself again.");
+            Assert.That(_sources[0].enabled, Is.False, "A source that is still an input stays disabled.");
+
+            _combiner.RestoreSources();
+            Assert.That(_sources[0].enabled, Is.True);
+        }
+
+        [Test]
+        public void EarlierOutputTheRebuildNoLongerWritesIsReportedAndKept()
+        {
+            _combiner.CombineAndSaveMeshes();
+            _sources[3].sharedMaterial = _sources[0].sharedMaterial;
+            OptimizeToolTestScene.Set(_combiner, s => s.FindProperty("_overwriteExistingAssets").boolValue = true);
+
+            Mesh[] saved = _combiner.CombineAndSaveMeshes();
+
+            Assert.That(saved.Length, Is.EqualTo(1), "One material now.");
+            AssertWarning("Combined_1.asset");
+            Assert.That(File.Exists(Folder + "/Combined_1.asset"), Is.True, "The earlier output is not deleted.");
+        }
+
+        [Test]
+        public void WithoutATargetCameraTheSceneMainCameraIsUsed()
+        {
+            OptimizeToolTestScene.Set(_combiner, s => s.FindProperty("_enableBackfaceCulling").boolValue = true);
+            Assert.That(() => _combiner.BuildMeshes().Dispose(), Throws.ArgumentException.With.Message.Contains("target camera"),
+                "A scene without a camera has no fallback.");
+
+            OptimizeToolTestScene.Camera(new Vector3(10f, 0f, 0f), Quaternion.LookRotation(Vector3.left), true).name = "Plain";
+            Camera main = OptimizeToolTestScene.Camera(new Vector3(0f, 0f, -10f), Quaternion.identity, true);
+            main.name = "Main";
+            main.gameObject.tag = "MainCamera";
+            OptimizeToolTestScene.Set(_combiner, s => s.FindProperty("_backfaceCullingAngle").floatValue = 89f);
+
+            using (MeshBuildResult result = _combiner.BuildMeshes())
+            {
+                AssertWarning("using 'Main'");
+                foreach (Vector3 vertex in result.Parts[0].Mesh.vertices)
+                    Assert.That(vertex.z, Is.EqualTo(-0.5f), "Only the faces toward the MainCamera are kept, not those toward the first camera.");
+            }
+        }
+
+        [Test]
+        public void LightmapStaticSourcesGetTheirOwnLightmapTile()
+        {
+            foreach (MeshRenderer source in _sources)
+            {
+                GameObjectUtility.SetStaticEditorFlags(source.gameObject, StaticEditorFlags.ContributeGI);
+                source.receiveGI = ReceiveGI.Lightmaps;
+            }
+            // Optimize reorders vertices; without it each source keeps its block of 24.
+            OptimizeToolTestScene.Set(_combiner, s => s.FindProperty("_optimizeMesh").boolValue = false);
+
+            using (MeshBuildResult result = _combiner.BuildMeshes())
+            {
+                AssertWarning("own equal tile");
+                var uvs = new List<Vector2>();
+                result.Parts[0].Mesh.GetUVs(1, uvs);
+                Assert.That(uvs.Count, Is.EqualTo(72), "Three cubes of the first material.");
+                // Four sources share a 2 x 2 grid in input order.
+                for (int i = 0; i < uvs.Count; i++)
+                {
+                    int source = i / 24;
+                    var cell = new Rect(source % 2 * 0.5f, source / 2 * 0.5f, 0.5f, 0.5f);
+                    Assert.That(cell.Contains(uvs[i]), Is.True, $"Vertex {i} of source {source} is at {uvs[i]}, outside {cell}.");
+                }
+            }
+
+            OptimizeToolTestScene.Set(_combiner, s => s.FindProperty("_packLightmapUvs").boolValue = false);
+            using (_combiner.BuildMeshes()) AssertWarning("share lightmap UV space");
+        }
+
+        [Test]
+        public void MissingComponentAndEmptySaveAreRejectedByName()
+        {
+            MeshCombiner missing = null;
+            Assert.Throws<ArgumentNullException>(() => missing.CombineAndSaveMeshes());
+            Assert.Throws<ArgumentNullException>(() => missing.RestoreSources());
+            Assert.That(() => MeshAssetTransaction.Save(new List<Mesh>(), new List<string>(), true, "Empty save"),
+                Throws.ArgumentException.With.Message.Contains("At least one mesh"));
+        }
+
+        private void AssertWarning(string part)
+        {
+            foreach (string warning in _combiner.LastBuildWarnings)
+                if (warning.Contains(part)) return;
+            Assert.Fail($"No warning contains '{part}': {string.Join(" | ", _combiner.LastBuildWarnings)}");
+        }
+
         private GameObject GeneratedRoot()
         {
             var root = (GameObject)new SerializedObject(_combiner).FindProperty("_generatedRoot").objectReferenceValue;

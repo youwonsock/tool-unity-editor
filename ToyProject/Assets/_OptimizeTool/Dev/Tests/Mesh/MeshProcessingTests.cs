@@ -183,6 +183,30 @@ namespace Common.OptimizeTool.Tests
                 "Colliders outside the layer mask are not occluders.");
         }
 
+        [Test]
+        public void AncestorColliderHidesTheSourceOnlyFromOutsideIt()
+        {
+            Camera camera = OptimizeToolTestScene.Camera(new Vector3(0f, 0f, -10f), Quaternion.identity, false);
+            // A body whose Collider wraps its visual child, as a Rigidbody with a mesh below it has.
+            var body = new GameObject("Body");
+            body.AddComponent<BoxCollider>().size = Vector3.one * 3f;
+            GameObject visual = OptimizeToolTestScene.Cube("Visual", Vector3.zero, body.transform);
+            Object.DestroyImmediate(visual.GetComponent<Collider>());
+            MeshFilter filter = visual.GetComponent<MeshFilter>();
+            Mesh readable = ReadableCube(visual);
+
+            Assert.That(MeshProcessing.IsOccluded(filter, readable, camera, 100, 0.01, ~0), Is.False,
+                "A parent Collider that contains the source is its own proxy.");
+
+            // A parent whose Collider stands in front of the child, without containing it, is in the way like any wall.
+            var shield = new GameObject("Shield");
+            var wall = shield.AddComponent<BoxCollider>();
+            wall.center = new Vector3(0f, 0f, -3f);
+            wall.size = new Vector3(6f, 6f, 0.2f);
+            body.transform.SetParent(shield.transform, true);
+            Assert.That(MeshProcessing.IsOccluded(filter, readable, camera, 100, 0.01, ~0), Is.True);
+        }
+
         private Mesh ReadableCube(GameObject cube) =>
             Own(MeshProcessing.ReadableCopy(cube.GetComponent<MeshFilter>().sharedMesh, allowReadableCopy: true));
 

@@ -90,14 +90,9 @@ namespace Common.OptimizeTool.Tests
         {
             const float duration = 1.5f;
             _recorder.StartRecording(duration);
-            float deadline = Time.realtimeSinceStartup + TimeoutSeconds;
-            double start = 0d;
-            while (!_recorder.TryGetTakeStartTime(out start) || Time.fixedTimeAsDouble - start < 0.3d)
-            {
-                Assert.That(Time.realtimeSinceStartup, Is.LessThan(deadline), "The take did not advance.");
-                yield return null;
-            }
+            yield return WaitForTakeTime(0.3d);
             // A slow Editor frame can carry fixed time well past 0.3 s, so the checks use the time it really spawned.
+            Assert.That(_recorder.TryGetTakeStartTime(out double start), Is.True);
             float spawned = (float)(Time.fixedTimeAsDouble - start);
             OptimizeToolTestScene.Cube("Spawned", new Vector3(1.5f, 2f, 0f), _root).AddComponent<Rigidbody>();
             float shown = spawned + 2f * Time.fixedDeltaTime;
@@ -113,6 +108,118 @@ namespace Common.OptimizeTool.Tests
             Assert.That(active.Evaluate(shown), Is.EqualTo(1f), "Shown from the step it appeared.");
             Assert.That(result.Prefab.transform.Find("Spawned").gameObject.activeSelf, Is.False,
                 "The saved prefab starts as the take started.");
+        }
+
+        [UnityTest]
+        public IEnumerator DisablingTheRecorderSavesTheTakeSoFar()
+        {
+            _recorder.StartRecording(10f);
+            yield return WaitForTakeTime(0.2d);
+
+            _recorder.enabled = false;
+
+            PhysicsRecordingResult result = _recorder.Result;
+            Assert.That(_recorder.IsRecording, Is.False);
+            Assert.That(result.Succeeded, Is.True, result.Error?.ToString());
+            Assert.That(result.StopReason, Is.EqualTo(PhysicsRecordingStopReason.Disabled));
+            Assert.That(result.Duration, Is.GreaterThan(0f).And.LessThan(10f));
+            Assert.That(result.Prefab, Is.Not.Null);
+            Assert.DoesNotThrow(() => result.Reference.Validate(result.Clip));
+        }
+
+        [UnityTest]
+        public IEnumerator CancelWritesNothingAndTheNextTakeStillSaves()
+        {
+            _recorder.StartRecording(10f);
+            yield return WaitForTakeTime(0.1d);
+
+            _recorder.CancelRecording();
+
+            Assert.That(_recorder.IsRecording, Is.False);
+            Assert.That(_recorder.Result, Is.Null);
+            Assert.That(AssetDatabase.IsValidFolder(Folder), Is.False);
+
+            _recorder.StartRecording(0.2f);
+            yield return WaitWhileRecording();
+            Assert.That(_recorder.Result.Succeeded, Is.True, _recorder.Result.Error?.ToString());
+        }
+
+        [UnityTest]
+        public IEnumerator InvalidStartIsRefusedAndLeavesTheRecorderIdle()
+        {
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => _recorder.StartRecording(0f));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => _recorder.StartRecording(float.NaN));
+            Assert.That(() => _recorder.StartRecording(1f, "Bad:Name"), Throws.ArgumentException);
+            Assert.That(() => _recorder.StopRecording(), Throws.InvalidOperationException);
+            Assert.That(() => _recorder.CancelRecording(), Throws.InvalidOperationException);
+
+            _recorder.StartRecording(10f);
+            Assert.That(() => _recorder.StartRecording(1f), Throws.InvalidOperationException.With.Message.Contains("already recording"));
+            _recorder.CancelRecording();
+
+            Object.DestroyImmediate(_root.GetComponentInChildren<Rigidbody>());
+            Assert.That(() => _recorder.StartRecording(1f), Throws.InvalidOperationException.With.Message.Contains("Rigidbody"));
+            Assert.That(_recorder.IsRecording, Is.False);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator OverwriteKeepsTheGuidsAndRemovesTheEarlierReference()
+        {
+            string clipPath = Folder + "/Take.anim", prefabPath = Folder + "/Take.prefab", referencePath = Folder + "/Take.reference.asset";
+            _recorder.StartRecording(0.2f);
+            yield return WaitWhileRecording();
+            Assert.That(_recorder.Result.Succeeded, Is.True, _recorder.Result.Error?.ToString());
+            string clipGuid = AssetDatabase.AssetPathToGUID(clipPath), prefabGuid = AssetDatabase.AssetPathToGUID(prefabPath);
+            Assert.That(System.IO.File.Exists(referencePath), Is.True);
+
+            Assert.That(() => _recorder.StartRecording(0.2f), Throws.InvalidOperationException.With.Message.Contains("already exists"));
+
+            // Without Save Reference the earlier reference would audit the new clip against the old take.
+            OptimizeToolTestScene.Set(_recorder, s =>
+            {
+                s.FindProperty("_overwriteExistingAssets").boolValue = true;
+                s.FindProperty("_saveReference").boolValue = false;
+            });
+            _recorder.StartRecording(0.3f);
+            yield return WaitWhileRecording();
+
+            PhysicsRecordingResult result = _recorder.Result;
+            Assert.That(result.Succeeded, Is.True, result.Error?.ToString());
+            Assert.That(result.Duration, Is.EqualTo(0.3f).Within(1e-4f));
+            Assert.That(result.Reference, Is.Null);
+            Assert.That(AssetDatabase.AssetPathToGUID(clipPath), Is.EqualTo(clipGuid));
+            Assert.That(AssetDatabase.AssetPathToGUID(prefabPath), Is.EqualTo(prefabGuid));
+            Assert.That(System.IO.File.Exists(referencePath), Is.False);
+            Assert.That(result.Prefab.GetComponent<Animation>().clip.length, Is.EqualTo(0.3f).Within(1e-4f),
+                "The prefab plays the new take.");
+        }
+
+        [UnityTest]
+        public IEnumerator GenericTakeSavesOnlyAClipAndKeepsALegacyPrefabOfThatName()
+        {
+            _recorder.StartRecording(0.2f);
+            yield return WaitWhileRecording();
+            Assert.That(_recorder.Result.Succeeded, Is.True, _recorder.Result.Error?.ToString());
+            OptimizeToolTestScene.Set(_recorder, s =>
+            {
+                s.FindProperty("_clipFormat").enumValueIndex = (int)PhysicsClipFormat.Generic;
+                s.FindProperty("_overwriteExistingAssets").boolValue = true;
+            });
+
+            // Overwriting Take.anim with a Generic clip would break Take.prefab, which plays it as Legacy.
+            Assert.That(() => _recorder.StartRecording(0.2f), Throws.InvalidOperationException.With.Message.Contains("Legacy recording prefab"));
+            Assert.That(_recorder.IsRecording, Is.False);
+
+            _recorder.StartRecording(0.2f, "GenericTake");
+            yield return WaitWhileRecording();
+
+            PhysicsRecordingResult result = _recorder.Result;
+            Assert.That(result.Succeeded, Is.True, result.Error?.ToString());
+            Assert.That(result.Clip.legacy, Is.False);
+            Assert.That(result.Prefab, Is.Null);
+            Assert.That(System.IO.File.Exists(Folder + "/GenericTake.prefab"), Is.False);
+            Assert.DoesNotThrow(() => result.Reference.Validate(result.Clip));
         }
 
         /// <summary>
@@ -148,6 +255,17 @@ namespace Common.OptimizeTool.Tests
                 }
             }
             finally { Object.DestroyImmediate(playback); }
+        }
+
+        /// <summary>Waits until the take's clock, which starts at its first physics step, has reached <paramref name="seconds"/>.</summary>
+        private IEnumerator WaitForTakeTime(double seconds)
+        {
+            float deadline = Time.realtimeSinceStartup + TimeoutSeconds;
+            while (!_recorder.TryGetTakeStartTime(out double start) || Time.fixedTimeAsDouble - start < seconds)
+            {
+                Assert.That(Time.realtimeSinceStartup, Is.LessThan(deadline), "The take did not advance.");
+                yield return null;
+            }
         }
 
         private IEnumerator WaitWhileRecording()
