@@ -33,11 +33,11 @@ MeshFilter 수집 → 설정·입력 검증 → Readable·Normal 처리
 | `Common.OptimizeTool.Samples` / `.Samples.Editor` | `Samples/Scripts`, `Samples/Scripts/Editor` | 모두 / Editor | 위 시스템과 UGUI |
 | `Common.OptimizeTool.Benchmark` | `Dev/Benchmark` | Editor, 또는 `OPTIMIZETOOL_BENCHMARK`를 정의한 Player | Samples, URP |
 | `Common.OptimizeTool.Benchmark.Editor` | `Dev/Editor` | Editor | Benchmark, Samples, MeshOptimization, MeshOptimization.Editor, OptimizeTool.Editor |
-| `Common.OptimizeTool.Tests` / `.Tests.Fixtures` | `Dev/Tests`, `Dev/Tests/Fixtures` | Editor, `UNITY_INCLUDE_TESTS` / 모두, `UNITY_INCLUDE_TESTS` | 두 시스템의 Runtime·Editor, OptimizeTool.Editor, Fixtures, Test Framework |
+| `Common.OptimizeTool.Tests` / `.Tests.Fixtures` | `Dev/Tests`, `Dev/Tests/Fixtures` | Editor, `UNITY_INCLUDE_TESTS` / 모두, `UNITY_INCLUDE_TESTS` | 두 시스템의 Runtime·Editor, OptimizeTool.Editor, Samples, UGUI, Fixtures, Test Framework |
 
 - Mesh 최적화와 Physics Recorder는 서로 참조하지 않습니다. 둘이 함께 쓰는 것은 Editor 전용 저장 규칙 `AssetFileTransaction` 하나입니다.
 - Runtime 어셈블리는 `UnityEditor`를 쓰지 않으므로 `#if UNITY_EDITOR`가 없습니다. 직렬화 필드도 Editor와 Player에서 같습니다.
-- `InternalsVisibleTo`는 각 Runtime 어셈블리가 자기 시스템의 Editor 어셈블리에 엽니다. Physics Recorder의 두 어셈블리는 테스트 어셈블리에도 열어, 테스트가 take와 클립 빌더를 직접 부릅니다. Mesh 테스트는 public API와 직렬화 필드만 씁니다. 공용 Editor 어셈블리는 public API만 두며, 샘플은 public API만 씁니다.
+- `InternalsVisibleTo`는 각 Runtime 어셈블리가 자기 시스템의 Editor 어셈블리에 엽니다. Physics Recorder의 두 어셈블리는 테스트 어셈블리에도 열어, 테스트가 take와 클립 빌더를 직접 부릅니다. Mesh 테스트는 public API와 직렬화 필드만 씁니다. 공용 Editor 어셈블리는 public API만 둡니다. 샘플도 public API만 쓰되, 샘플 빌더는 데모 Recorder의 직렬화 필드(`_root`, `_savePath`, `_clipName` 등)를 이름으로 채웁니다.
 - **Mesh 컴포넌트**는 설정과 씬 출력 상태(`_generatedRoot`, `_sourceRendererStates`)만 갖습니다. 결합·베이크는 Editor 어셈블리의 확장 메서드 `MeshCombinerCommands`·`BackfaceCullMeshBakerCommands`가 수행합니다.
 - **`PhysicsRecorder`**는 캡처(`PhysicsTake`, 코루틴, fixed time)를 Runtime에서 합니다. 저장과 리로드 잠금은 `IPhysicsRecordingExporter`에 맡기고, Editor 어셈블리의 `PhysicsRecordingEditorExporter`가 `[InitializeOnLoad]`로 자신을 등록합니다. Exporter가 없는 Player에서는 `StartRecording`이 예외를 던집니다.
 
@@ -315,20 +315,24 @@ flowchart LR
 - 녹화 중 재컴파일은 recorder가 take 저장 뒤로 미루고, 데모는 재로드 전에 재생 인스턴스를 정리하며, 재로드 후 UI가 패널과 리스너를 복구합니다.
 - 데모 컴포넌트만 파괴하면 RECORD·COMPARE·RESET을 비활성화하고 `Physics Recorder demo is unavailable.`을 표시합니다. 다른 모드와 카메라 버튼은 계속 동작합니다.
 - 샘플 계층은 `Tools > OptimizeTool > Build Physics Recorder Demo`로 다시 만듭니다. `Build Showcase Assets`도 이 구성을 포함합니다.
-- 모드의 이름·그룹·버튼 정의는 `OptimizeToolSampleModes`에 있습니다. Mesh 통계 문자열은 캐시해 모드 변경 때 갱신하고, 물리 상태 표시는 상태 변화나 0.1초 간격으로 갱신합니다.
+- 모드의 이름·그룹·버튼 정의는 `OptimizeToolSampleModes`에 있고, Controller와 패널은 사본을 두지 않고 거기서 바로 읽습니다. Mesh 통계 문자열은 캐시해 모드 변경 때 갱신하고, 물리 상태 표시는 상태 변화나 0.1초 간격으로 갱신합니다.
+- 패널 버튼은 Navigation을 끕니다. 클릭으로 선택된 버튼은 Submit(Space, Enter)을 클릭으로 받아, Space로 모드를 넘길 때 같은 버튼이 다시 눌리고 PHYSICS에서는 RECORD가 저장된 take를 덮어쓰기 때문입니다. 카메라 이동 키(Horizontal·Vertical 축)가 선택을 옮기는 일도 함께 없어집니다.
+- 샘플 스크립트는 기존 Input Manager(`UnityEngine.Input`, `StandaloneInputModule`)를 씁니다. Active Input Handling이 Input System Package (New)뿐인 프로젝트에서는 동작하지 않습니다.
 
 ## 테스트
 
-`Dev/Tests`의 `Common.OptimizeTool.Tests`(EditMode, NUnit)는 48개이고 약 8초 걸립니다. 범주는 `Shared`, `Mesh`, `Physics`입니다. `Benchmark` 범주의 측정 테스트는 Explicit이지만 어셈블리 이름 필터는 Explicit 테스트도 고르므로, 메뉴가 1분 안에 남긴 요청(`SessionState`)이 없으면 `Assert.Ignore`로 건너뜁니다.
+`Dev/Tests`의 `Common.OptimizeTool.Tests`(EditMode, NUnit)는 73개이고 약 17초 걸립니다. 범주는 `Shared`, `Mesh`, `Physics`, `Samples`입니다. 명령줄에서는 저장소 루트의 `Tools/run-optimizetool-tests.sh`가 같은 어셈블리를 batchmode로 돌리고, 실패하거나 판정하지 못한 테스트가 있으면 0이 아닌 코드로 끝납니다. `Benchmark` 범주의 측정 테스트는 Explicit이지만 어셈블리 이름 필터는 Explicit 테스트도 고르므로, 메뉴가 1분 안에 남긴 요청(`SessionState`)이 없으면 `Assert.Ignore`로 건너뜁니다.
 
 - **출력:** 모든 테스트는 `Assets/_OptimizeToolTestOutput` 아래에 쓰고, 끝나면 그 폴더를 지웁니다. 씬을 쓰는 테스트는 빈 씬에서 시작합니다.
-- **Play Mode:** 녹화 테스트는 Edit Mode 테스트 안에서 `EditorApplication.isPlaying`을 직접 켜고 끕니다. 이 프로젝트는 Enter Play Mode Options에서 도메인·씬 리로드를 끄므로 테스트와 그 씬이 전환 뒤에도 이어집니다. Test Framework의 `EnterPlayMode` 명령은 테스트 메서드 자신의 열거자에서만 받으므로 도우미가 쓰지 않습니다.
+- **Play Mode:** 녹화, Play Mode의 Mesh 명령, 샘플 씬 테스트는 Edit Mode 테스트 안에서 `EditorApplication.isPlaying`을 직접 켜고 끕니다. 이 프로젝트는 Enter Play Mode Options에서 도메인·씬 리로드를 끄므로 테스트와 그 씬이 전환 뒤에도 이어집니다. Test Framework의 `EnterPlayMode` 명령은 테스트 메서드 자신의 열거자에서만 받으므로 도우미가 쓰지 않습니다.
+- **Play Mode의 Mesh 명령:** `MeshPlayModeTests`는 Edit Mode에서 결과를 저장한 씬으로 Play Mode에 들어가, 덮어쓰기를 켜도 그 Mesh를 다시 쓰지 않는지(`PlayModeMeshGuard`), 다른 이름의 출력과 Play Mode 자신의 출력은 평소 규칙대로 바뀌는지, 명령이 Undo 그룹을 늘리지 않는지 확인합니다.
+- **샘플 씬:** `OptimizeToolSampleSceneTests`는 `OptimizeToolSample.unity`를 열어 Play Mode로 들어가 다섯 모드를 차례로 보여 주고, 저장된 take로 비교할 준비가 됐는지, 버튼에 포인터 누름을 보내도 EventSystem이 그 버튼을 선택하지 않는지 확인합니다.
 - **Undo:** `Undo.PerformUndo`는 Editor 이벤트 없이 동작하지 않으므로, 명령이 끝난 뒤의 현재 그룹 하나만 `Undo.RevertAllDownToGroup`으로 되돌립니다. 명령이 여러 단계로 기록됐다면 일부만 되돌아가므로 "Undo 한 단계"를 함께 확인합니다.
 - **오차 보장 확인:** 축약 코드가 쓰는 오차 모델이 아니라 Unity의 실제 재생 결과를 기준으로 합니다.
   - `PhysicsClipBuilderTests`는 흔들림이 섞인 250스텝 take를 직접 만들어, 축약한 클립을 `AnimationClip.SampleAnimation`으로 재생하고 애니메이션되는 모든 track의 모든 스텝을 관찰값과 비교합니다.
   - `PhysicsRecorderTests`는 Play Mode에서 실제로 녹화해 저장한 `.anim`을 저장한 Prefab의 복제본에 재생하고, 모든 track과 스텝을 Reference와 비교합니다.
 - **문서 수치:** `MeshCombinerTests.SampleLayoutGivesTheDocumentedCounts`는 샘플의 9개 큐브 배치와 베이크 시점을 다시 만들어 README 표의 정점·삼각형 수와 빠지는 오브젝트 수를 확인하고, `Build Showcase Assets`가 저장한 샘플 Mesh도 같은 수인지 확인합니다.
-- **회귀:** Baker의 Undo 뒤 재베이크(Undo가 되돌리지 않는 새 파일의 소유), 녹화 중 켜고 끈 자식의 활성 커브, 녹화 중 생긴 바디가 시작 때 숨겨진 Prefab처럼 지난 평가에서 고친 동작도 확인합니다.
+- **회귀:** Baker의 Undo 뒤 재베이크(Undo가 되돌리지 않는 새 파일의 소유), 복제한 Baker가 원본이 보여 주는 출력을 바꾸지 않는 것, 재빌드 때 입력에서 빠진 소스의 복원, 녹화 중 켜고 끈 자식의 활성 커브, 녹화 중 생긴 바디가 시작 때 숨겨진 Prefab처럼 지난 평가에서 고친 동작도 확인합니다.
 - 테스트용 MonoBehaviour(`RequireComponent(typeof(Rigidbody))`가 있는 `BodyDrivenScript`)는 다른 모듈처럼 `Fixtures` 어셈블리에 둡니다.
 
 ## 벤치마크
@@ -346,6 +350,8 @@ flowchart LR
   - `Frame Timing is unavailable` 오류는 Player Settings의 Frame Timing Stats를 켜고 다시 빌드하면 풀립니다.
 - GPU 측정은 각 면을 64×64로 나눈 9·36·225개 큐브를 생성하고, Metal 계측 플러그인을 포함한 별도 Player를 빌드합니다. macOS Command Line Tools(`xcrun clang++`)가 필요합니다. 약 1.4 GiB의 고밀도 Mesh·씬·플러그인은 다시 만들 수 있으므로 Git에서 제외합니다.
 - GPU 스크립트는 오프스크린 Player로 비동기·GPU 완료 동기화·60 FPS 제한 조건을 교차 수집합니다. RenderTexture를 매 프레임 렌더하고 같은 커맨드 버퍼의 GPU 시작·종료 타임스탬프를 검증합니다. 그래픽이 필요하므로 `-nographics`를 쓰지 않습니다.
+- **GPU 측정 절차:** `Build GPU Benchmark Scene`, 이어서 `Build macOS GPU Benchmark Player`를 실행하고, 빌드한 앱을 `python3 ToyProject/Assets/_OptimizeTool/Docs/Performance/run_gpu_benchmark_suite.py --app <앱> --output <폴더>`로 돌립니다. `queued`·`drained`·`paced-60` 조건이 각각 하위 폴더에 쌓이고 `visuals`에는 모드별 화면이 남습니다. 조건마다 `summarize_player_benchmark.py`로 요약합니다.
+- 실행 스크립트(`run_player_benchmark.py`, `run_gpu_benchmark_suite.py`)와 Metal 플러그인 빌드는 macOS 전용이고, 다른 OS에서는 그 이유를 알리고 끝납니다. 분석 스크립트(`analyze_benchmark.py`, `summarize_player_benchmark.py`)는 OS를 가리지 않습니다. Windows에서는 `python3` 대신 `python`이나 `py -3`을 씁니다. 스크립트가 `Assets` 아래에 있으므로 `__pycache__`를 만들지 않으며, 요약 파일도 `Assets` 밖에 씁니다.
 
 - **Player 측정 절차:** `Tools > OptimizeTool > Benchmark > Build Scale Benchmark Scene`, 이어서 `Build macOS Development Player`를 실행합니다. 활성 빌드 타깃은 macOS여야 하며, Apple Silicon ARM64·Metal·1920×1080이 필요합니다. Console에 나온 빌드 폴더의 앱을 `--app`으로 넘겨 저장소 루트에서 측정하고 요약합니다.
 
@@ -383,7 +389,7 @@ python3 ToyProject/Assets/_OptimizeTool/Docs/Performance/summarize_player_benchm
 
 - 출력 폴더는 기존 결과가 없을 때 한 번만 씁니다. Player 로그만 있는 폴더는 허용하고, `capture.json`의 실행 ID로 중복 실행을 막습니다. CLI와 `StartEditorRun`이 같은 수집기를 씁니다.
 - 완료 파일에는 실행 ID와 CSV·메타데이터의 SHA-256이 들어갑니다. 두 파일을 저장한 뒤 완료 파일을 원자적으로 게시하며, 실패와 중단은 완료 표시를 무효화합니다. 분석과 재개는 `schemaVersion`이 현재 형식과 같고 해시가 맞는 결과만 받습니다.
-- 출력에는 실행 매니페스트와 `cubes-<수>/run-*`별 `capture.json`·`frames.csv`·`metadata.json`·`complete.json`이 생깁니다.
+- 출력에는 실행 매니페스트(`launch-manifest.json`)와 `cubes-<수>/run-*`별 `capture.json`·`frames.csv`·`metadata.json`·`complete.json`이 생깁니다. 같은 실행 폴더에 진행 상황 `progress.json`과 Player 로그 `player.log`가, `--screenshots`를 준 실행에는 `mode-<번호>.png`도 남습니다. 재개할 때 검증에 실패한 실행은 지우지 않고 `excluded/`로 옮깁니다.
 - Python 쪽 검사는 `capture_validation.load_capture` 한 곳에 있습니다.
   - 형식 버전(`SCHEMA_VERSION`, C#의 `BenchmarkCaptureOutput.SchemaVersion`과 같음), 모드 수(`MODE_COUNT`), 순서 수(`ORDER_COUNT`)는 그 모듈의 상수입니다. 순서 오프셋은 Player를 띄우기 전에 정하므로 metadata에서 읽을 수 없어 상수로 둡니다.
   - 구간당 표본 수는 metadata의 `samplesPerBlock`에서 읽습니다.
