@@ -105,9 +105,6 @@ namespace Common.OptimizeTool.Samples.Editor
                     SerializedProperty featureGroups = controller.FindProperty("_featureGroups");
                     featureGroups.arraySize = groups.Length;
                     for (int i = 0; i < groups.Length; i++) featureGroups.GetArrayElementAtIndex(i).objectReferenceValue = groups[i];
-                    SerializedProperty names = controller.FindProperty("_featureNames");
-                    names.arraySize = OptimizeToolSampleModes.Count;
-                    for (int i = 0; i < names.arraySize; i++) names.GetArrayElementAtIndex(i).stringValue = OptimizeToolSampleModes.All[i].Name;
                     controller.FindProperty("_bakeView").objectReferenceValue = bakeView;
                     controller.FindProperty("_physicsDemo").objectReferenceValue = root.GetComponent<OptimizeToolPhysicsDemo>();
                     controller.ApplyModifiedPropertiesWithoutUndo();

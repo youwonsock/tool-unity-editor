@@ -78,6 +78,24 @@ namespace Common.OptimizeTool.Samples
             SyncAnglesFromTransform();
         }
 
+        /// <summary>
+        /// The distance at which a sphere of this radius fits the view, measured on the narrower of the two view
+        /// angles so it also fits a portrait Game View. False without a camera.
+        /// </summary>
+        public bool TryGetFitDistance(float radius, out float distance)
+        {
+            if (_camera == null) TryGetComponent(out _camera);
+            distance = _camera != null ? FitDistance(radius) : 0f;
+            return _camera != null;
+        }
+
+        private float FitDistance(float radius)
+        {
+            float halfFovRadians = Mathf.Max(_camera.fieldOfView, 1f) * 0.5f * Mathf.Deg2Rad;
+            float limitingHalfAngle = Mathf.Atan(Mathf.Tan(halfFovRadians) * Mathf.Min(1f, _camera.aspect));
+            return radius / Mathf.Sin(limitingHalfAngle);
+        }
+
         public void FocusOnBounds(Bounds bounds)
         {
             if (_camera == null)
@@ -91,10 +109,7 @@ namespace Common.OptimizeTool.Samples
             Vector3 offsetDirection = _focusOffsetDirection.sqrMagnitude > 0.0001f
                 ? _focusOffsetDirection.normalized
                 : new Vector3(0f, 0.6f, -0.8f);
-            float radius = Mathf.Max(bounds.extents.magnitude, 1f);
-            float halfFovRadians = Mathf.Max(_camera.fieldOfView, 1f) * 0.5f * Mathf.Deg2Rad;
-            float limitingHalfAngle = Mathf.Atan(Mathf.Tan(halfFovRadians) * Mathf.Min(1f, _camera.aspect));
-            float distance = radius / Mathf.Sin(limitingHalfAngle) + Mathf.Max(_focusPadding, 0f);
+            float distance = FitDistance(Mathf.Max(bounds.extents.magnitude, 1f)) + Mathf.Max(_focusPadding, 0f);
             distance = Mathf.Max(distance, _minimumFocusDistance);
 
             Vector3 target = bounds.center;
