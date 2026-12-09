@@ -188,7 +188,7 @@ Debug.Log($"{m.KeyCount} keys, max error {m.MaxPositionError * 1000f:F1} mm / {m
 
 ## 테스트
 
-`Window > General > Test Runner`의 EditMode에서 `Common.OptimizeTool.Tests`를 실행합니다(73개, 약 17초). 명령줄에서는 저장소 루트의 `Tools/run-optimizetool-tests.sh`가 같은 테스트를 batchmode로 돌립니다([명령줄 테스트](../../../README.md#명령줄-테스트)).
+`Window > General > Test Runner`의 EditMode에서 `Common.OptimizeTool.Tests`를 실행합니다(73개, 약 17초). 명령줄에서는 저장소 루트의 `Tools/run-optimizetool-tests.sh`가 같은 테스트를 batchmode로 돌립니다([실행과 테스트](../../../README.md#실행과-테스트)).
 
 | 범주 | 확인하는 것 |
 | --- | --- |
