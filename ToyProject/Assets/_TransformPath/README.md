@@ -29,7 +29,7 @@
 | 할당 | 아무것도 바뀌지 않은 `Rebuild` **0회**. 매 프레임 바뀌는 경로는 Rebuild와 재생을 합쳐 한 프레임 6회 | `PathAllocationTests`가 상한으로 고정 |
 | 이벤트 위치 | 이동은 이벤트 위치에서 멈춰 이벤트를 실행한 뒤 남은 시간으로 이어지므로, Pause 이벤트는 **정확히 그 위치**에서 멈춤 | `PathPlaybackTests` (두 이동 방식) |
 | 콜백 | 상태·완료·이벤트 알림은 일으킨 작업이 끝난 뒤 순서대로 전달. 콜백 안에서 모든 명령을 불러도 진행 중인 재생이 깨지지 않음 | 테스트마다 열린 작업과 남은 알림이 없는지 확인 |
-| 경로 편집 | 제어점만 움직이면 재생이 새 모양 위에서 **이어지고**, 이동 설정·이벤트·구간 구성이 바뀌면 멈춤 | 두 리비전(`Revision`, 정의 리비전)으로 구분 |
+| 경로 편집 | 제어점만 움직이면 재생이 새 모양 위에서 **이어지고**, 이동 설정·이벤트·구간 구성이 바뀌면 멈춤 | 모양 변경과 설정 변경을 다른 버전 번호(`Revision`, 정의 리비전)로 구분 |
 | 곡선 | centripetal Catmull–Rom은 제어점 간격이 고르지 않아도 넘치지 않음. 스플라인은 500샘플에서 속도 편차 1% 미만 | `PathGeometryTests` |
 | 검증 | 테스트 **324개 통과**. 샘플 씬이 오류와 빠진 참조 없이 재생되는지 포함 | 2026-12-09, `Tools/run-transformpath-tests.sh` |
 
@@ -42,7 +42,7 @@
 1. **게시:** Provider(`PathData`, `MultiPathData`, `PathShapeProvider`)가 기하와 이벤트를 검증해 한 번에 게시합니다. 무엇이든 바뀌면 `Revision`을, 이동 설정·이벤트·구간 구성이 바뀌면 정의 리비전도 올립니다.
 2. **Route:** Single, Sequence, Shape, Aggregate 재생은 모두 구간 배열 하나(`PathRoute`)로 표현되므로 재생 코드는 Provider 종류를 가리지 않습니다.
 3. **재생:** `PathPlayback`이 상태 머신·이동·구간 전환을, `PathEventEffects`가 값 보간과 지연 이벤트를 맡습니다. `PathFollower`는 결과를 Transform에 적용합니다.
-4. **프레임:** `PathRuntimeDriver`가 효과 → Queue → 이동 순서로 한 프레임을 실행합니다. Queue 단계에서 `QueuedPathManager`가 멤버를 진행률로 정렬해 앞 멤버와의 거리, 대기, 속도 배율을 계산하고, 이동 단계가 그 제한 안에서 움직입니다.
+4. **프레임:** `PathRuntimeDriver`가 효과 → Queue → 이동 순서로 한 프레임을 실행합니다. Queue 단계에서 `QueuedPathManager`가 멤버를 진행률로 정렬해 앞 멤버와의 거리, 대기, 속도 배율을 계산하고, `PathQueueMember`가 그 결과를 완화해 Follower의 이동을 제한합니다.
 5. **콜백:** `PathExecutionBoundary`가 알림을 모았다가 가장 바깥 작업이 끝난 뒤 선입선출로 전달합니다.
 
 ### 한계
@@ -110,6 +110,13 @@ public sealed class TransformPathReadmeExample : MonoBehaviour
 
 ## 화면
 
+**경로:** 왼쪽은 `Linear`, 오른쪽은 `SplineApproximating` 경로를 끝 부근으로 Seek한 화면입니다.
+
+<p align="center">
+  <img src="Docs/Images/feature-path-linear.png" alt="Linear 경로 재생 화면" width="48%">
+  <img src="Docs/Images/feature-playback-seek.png" alt="SplineApproximating 경로에서 끝 부근으로 Seek한 화면" width="48%">
+</p>
+
 **Queue:** 왼쪽은 간격 정책으로 선두 바로 뒤만 두 배 떨어져 이동하는 줄, 오른쪽은 선두를 막아(BLOCK LEADER) 뒤 멤버가 간격을 두고 기다리는 모습입니다.
 
 <p align="center">
@@ -151,7 +158,7 @@ public sealed class TransformPathReadmeExample : MonoBehaviour
 
 - `Assets/_TransformPath/Script/` 폴더를 `.meta`와 함께 복사합니다. 시스템(`Common.TransformPath`)과 에디터(`Common.TransformPath.Editor`) 어셈블리가 들어 있습니다.
 - 추가 패키지는 필요 없습니다. CharacterController를 쓰므로 기본 Physics 모듈이 켜져 있어야 합니다. Unity 2023.2.20f1 빈 프로젝트(기본 모듈만)에 `Script/`만 복사해 두 어셈블리가 경고와 오류 없이 컴파일되는 것을 확인했습니다.
-- `Samples/`(UGUI 필요, 키 입력에 Input Manager를 쓰므로 **Active Input Handling**이 Input Manager나 Both여야 함)와 `Dev/`(테스트)는 옮기지 않아도 됩니다.
+- `Samples/`(UGUI 필요, 키 입력에 Input Manager를 쓰므로 **Active Input Handling**이 Input Manager나 Both여야 함)와 `Dev/`(테스트)는 옮기지 않아도 됩니다. 문서가 필요하면 이 README와 `Docs/`를 함께 옮깁니다.
 
 ## 구조
 

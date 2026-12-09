@@ -67,7 +67,7 @@ Surface2D 에이전트 1,000개가 미로를 지나 위층 Goal로 갑니다. �
 | 완성된 필드만 게시하고, 교체된 배열은 다음 빌드에 재사용 | 빌드 중에도 조회가 끊기지 않고, 계속 움직이는 Goal에도 결과가 이어집니다. 큰 배열을 빌드마다 새로 할당하지 않습니다 |
 | 프로젝트 전체에 프레임 예산 하나(기본 2 ms), BFS는 워커 스레드 | Manager가 여러 개여도 메인 스레드 비용이 예산 하나를 나눠 쓰고, 가장 무거운 풀이는 메인 스레드를 막지 않습니다 |
 | 폴링 대신 통지, 반영 전까지는 그 영역에서 정지 | 바뀌지 않은 씬에 비용을 쓰지 않습니다. 옛 필드를 따라 새 장애물 쪽으로 걸어 들어가지 않습니다 |
-| Burst Job이 관리 배열에 직접 씀 (GC 핀 고정) | NativeArray에서 복사하지 않고 게시하며, 조회와 Bake는 Native 수명을 다루지 않습니다 |
+| Burst Job이 결과를 C# 관리 배열에 직접 씀 (GC 핀 고정) | NativeArray에서 복사하지 않고 게시하며, 조회와 Bake는 Native 수명을 다루지 않습니다 |
 | 공간별 칸 읽기는 struct cell view, 안전 규칙은 한 벌 | 규칙 안에 공간 분기가 없고, 조회에 할당이나 박싱이 없습니다 |
 | 잘못된 설정은 Init에서 예외, 실행 중 오류는 Fault 상태 | Inspector, Bake, Init이 같은 검사(`TryValidate`)와 문구를 씁니다. 실행 중에는 예외 대신 `RequestRebuild()`로 재시도할 수 있는 상태가 됩니다 |
 | NavMesh 대신 방향장 | 같은 Goal로 가는 군중은 필드 한 번으로 모두 답하고, 바닥이 없는 3D 공간도 같은 방식으로 다룹니다. 주체마다 목적지가 다르다면 NavMesh가 맞습니다 |
@@ -153,7 +153,7 @@ Volume3D 첫 빌드는 모든 칸을 Physics로 확인하므로 수 초가 걸�
 
 ## 시작하기
 
-1. `Samples/Scenes/FlowFieldSample.unity`(Surface2D) 또는 `FlowFieldVolume3DSample.unity`(Volume3D)를 Play합니다. 조작법은 화면에 나옵니다. 코드 없이 컴포넌트만으로 붙이는 방법은 `FlowFieldComponentsSample.unity`에 있습니다. macOS 입력 소스가 한글이면 샘플의 글자 키가 동작하지 않습니다.
+1. `Samples/Scenes/FlowFieldSample.unity`(Surface2D) 또는 `FlowFieldVolume3DSample.unity`(Volume3D)를 Play합니다. 조작법은 화면에 나옵니다. 코드 없이 컴포넌트만으로 붙이는 방법은 `FlowFieldComponentsSample.unity`에 있습니다. Goal은 `FlowFieldGoalTarget`, 움직이는 문은 `FlowFieldDynamicObstacle`, 느린 구역은 `FlowFieldSpeedModifier`이고, 컨트롤러는 에이전트를 만들고 `TrySampleMany`로 움직이기만 합니다. macOS 입력 소스가 한글이면 샘플의 글자 키가 동작하지 않습니다.
 2. 새 씬에서는 GameObject에 `FlowFieldManager`를 붙이고 Space Mode, Bake Bounds Local, Cell Size, Ground Layer(Surface2D), 장애물 Layer를 정합니다. Manager는 회전 없이 단위 Scale로 둡니다.
 3. Play Mode에서는 `Awake`가 스스로 `Init()`합니다. 설정이 잘못되면 Inspector가 미리 보여 준 것과 같은 문구로 `InvalidOperationException`을 던집니다.
 4. 움직이는 장애물에는 `FlowFieldDynamicObstacle`, 움직이는 Goal에는 `FlowFieldGoalTarget`을 붙입니다. 알리지 않은 변화는 반영되지 않습니다.
@@ -201,11 +201,11 @@ public sealed class FlowFieldReadmeMover : MonoBehaviour
 
 런타임 API(조회, 묶음 조회 `TrySampleMany`, Goal, 추가 Goal, Agent 유형, 장애물, Modifier, 다시 빌드와 수명, 빌드 예산)는 [Usage.md의 런타임 API](Docs/Usage.md#런타임-api)에 있습니다.
 
-**Bake:** Bake Mode를 `StaticBaked`나 `BakedBase`로 두고 씬을 저장한 뒤, Edit Mode에서 Manager Inspector의 "Bake / ReBake FlowField"(또는 `Tools/FlowField/Bake All Managers In Open Scenes`)를 누르면 씬 옆 `<씬 이름>/` 폴더에 Asset을 만들어 연결합니다. `StaticBaked`는 Physics와 BFS 없이 필드 전체를 로드하고, `BakedBase`는 바닥과 장애물 막힘만 가져와 Goal과 장애물 변화는 런타임에 계산합니다. 절차는 [Usage.md의 Bake](Docs/Usage.md#bake)에 있습니다.
+**Bake:** Bake Mode를 `StaticBaked`나 `BakedBase`로 두고 씬을 저장한 뒤, Edit Mode에서 Manager Inspector의 "Bake / ReBake FlowField"(또는 `Tools/FlowField/Bake All Managers In Open Scenes`)를 누르면 씬 옆 `<씬 이름>/` 폴더에 Asset을 만들어 연결합니다. `StaticBaked`는 Physics와 BFS 없이 구운 필드를 그대로 로드하고 런타임에는 Default Direction과 Modifier만 덧씌우며, `BakedBase`는 바닥과 장애물 막힘만 가져와 Goal과 장애물 변화는 런타임에 계산합니다. 절차는 [Usage.md의 Bake](Docs/Usage.md#bake)에 있습니다.
 
 ## 화면
 
-**Surface2D:** 왼쪽은 서쪽 경사로의 게이트가 막혀 동쪽으로 돌아가는 기본 흐름, 오른쪽은 게이트를 열고 다음 Goal로 바꾼 뒤의 흐름입니다.
+**Surface2D:** 왼쪽은 서쪽 경사로의 게이트가 막혀 동쪽으로 돌아가는 기본 흐름, 오른쪽은 게이트를 열고(화면의 `West Ramp Gate: OFF`) 다음 Goal(2/8)로 바꾼 뒤의 흐름입니다.
 
 <p align="center">
   <img src="Docs/Images/feature-surface2d-runtime-baseline.png" alt="Surface2D: 서쪽 경사로가 막혀 물리 에이전트 1,000개가 미로를 돌아 동쪽 경사로로 가는 모습" width="48%">
@@ -234,7 +234,7 @@ public sealed class FlowFieldReadmeMover : MonoBehaviour
 
 - **빠른 묶음:** Play Mode에 들어가지 않고 Bake도 기다리지 않는 fixture는 `Fast` 분류도 가집니다(약 30초).
 - **배치 실행:** `Tools/run-flowfield-tests.sh`가 작업 폴더의 스냅샷에서 전체를 돌리므로 열어 둔 Editor를 닫지 않아도 됩니다. `--fast`는 빠른 묶음만, `--category 이름`은 그 분류만 돌립니다(macOS, Windows의 Git Bash).
-- **측정 재현:** `Tools > FlowField > Benchmark > Measure Scale`(약 3분, 열린 씬을 닫으므로 먼저 저장)이나 `FLOWFIELD_BENCHMARK=1 Tools/run-flowfield-tests.sh --category Benchmark`로 위 표를 다시 잽니다. 결과는 `Library/FlowFieldBenchmarks/scale.json`과 Console에 남고, 어셈블리 전체를 실행하면 이 측정은 건너뜀(Ignored)으로 표시됩니다.
+- **측정 재현:** `Tools > FlowField > Benchmark > Measure Scale`(약 3분, 열린 씬을 닫으므로 먼저 저장)이나 `FLOWFIELD_BENCHMARK=1 Tools/run-flowfield-tests.sh --category Benchmark`로 위 표를 다시 잽니다. 결과는 `Library/FlowFieldBenchmarks/scale.json`(배치 실행은 스냅샷 폴더의 `ToyProject/Library/FlowFieldBenchmarks/scale.json`)과 Console에 남고, 어셈블리 전체를 실행하면 이 측정은 건너뜀(Ignored)으로 표시됩니다.
 
 분류마다의 세부는 TechnicalNotes의 [회귀 테스트](Docs/TechnicalNotes.md#회귀-테스트)에 있습니다.
 
