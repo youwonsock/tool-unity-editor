@@ -12,6 +12,7 @@
 | 예제 | `Samples/Scenes/OptimizeToolSample.unity` (`1~4` Mesh 모드, `5` 물리 녹화) |
 | 테스트 | EditMode 73개, 약 17초 (`Dev/Tests`, Play Mode의 녹화·Mesh 명령·샘플 씬 포함) |
 | 문서 | 구현 세부와 동작 규칙은 [TechnicalNotes.md](Docs/TechnicalNotes.md) |
+| 라이선스 | [MIT](../../../LICENSE) |
 
 <p align="center">
   <img src="Docs/Images/feature-showcase-real-occlusion.png" alt="Occlusion 모드: 앞줄 3개가 가린 뒷줄 6개를 결합에서 빼서 삼각형 66.7% 감소" width="46%">
@@ -23,7 +24,7 @@
 | | 결과 | 조건 |
 | --- | --- | --- |
 | Mesh 결합 | Draw Call **7,205 → 7**, CPU 프레임 **4.65 → 1.04 ms (−77%)** | 큐브 3,600개, Editor Play Mode |
-| 물리 → 재생 | 바디 100개 **0.175 → 0.002 ms/프레임 (83배)**, 1,000개 **0.588 → 0.047 ms (12배)** | 4초 녹화, 60 fps 기준 |
+| 물리 → 재생 | 바디 100개 **0.175 → 0.002 ms/프레임 (72~83배)**, 1,000개 **0.588 → 0.047 ms (12배)** | 4초 녹화, 60 fps 기준 |
 | 녹화 정확도 | 모든 녹화 스텝에서 오차 ≤ 설정값(기본 5 mm / 0.5°) | 실제 Unity 재생으로 테스트 |
 | 베이크 시간 | 큐브 3,600개 결합 0.12초, 저장과 씬 반영까지 0.3~0.5초 | Edit Mode |
 
@@ -199,6 +200,13 @@ Debug.Log($"{m.KeyCount} keys, max error {m.MaxPositionError * 1000f:F1} mm / {m
 
 물리 대 재생 측정(`PhysicsPlaybackBenchmark`)은 `Tools > OptimizeTool > Benchmark > Measure Physics vs Playback`으로 시작하고, 결과를 `Library/OptimizeToolBenchmarks/physics-playback.json`과 Console에 남깁니다. 어셈블리 전체를 실행하면 이 측정은 건너뜀(Ignored)으로 표시됩니다.
 
+## 측정 재현
+
+- **Mesh, Editor:** `Tools > OptimizeTool > Benchmark > Build Scale Benchmark Scene`으로 씬을 만들고 Play한 뒤 `Capture Editor Play Mode`를 실행합니다. Console에 나온 폴더를 `_OptimizeTool` 폴더에서 `python3 Docs/Performance/analyze_benchmark.py --output <폴더>/summary.json <폴더>`로 요약합니다(Windows에서는 `python3` 대신 `python`이나 `py -3`). 요약 파일을 `Assets` 아래에 쓰면 Unity가 에셋으로 가져오므로 캡처 폴더에 둡니다. 규모는 Play 중 `Q/E`로 바꿉니다.
+- **Mesh, Player:** `Build macOS Development Player`(macOS 타깃, Apple Silicon)로 빌드한 앱을 `Docs/Performance/run_player_benchmark.py`로 돌리고 `summarize_player_benchmark.py`로 요약합니다. 실행 스크립트는 macOS에서만 돌고, 요약 스크립트는 OS를 가리지 않습니다. 조건과 결과 형식은 TechnicalNotes의 [벤치마크](Docs/TechnicalNotes.md#벤치마크)에 있습니다.
+- **GPU, Player:** `Build GPU Benchmark Scene`과 `Build macOS GPU Benchmark Player`로 만든 앱을 `Docs/Performance/run_gpu_benchmark_suite.py --app <앱> --output <폴더>`로 돌립니다. macOS Command Line Tools가 필요하며, 절차는 같은 절에 있습니다.
+- **물리 대 재생:** `Tools > OptimizeTool > Benchmark > Measure Physics vs Playback`을 실행합니다(약 30초, Play Mode에 들어갔다 나옵니다).
+
 ## 다른 프로젝트로 옮기기
 
 `Assets/_OptimizeTool/Script/` 아래만 `.meta`와 함께 복사합니다.
@@ -234,10 +242,3 @@ _OptimizeTool/
 ```
 
 코드 메시지(예외, 로그, Inspector 문구, XML·코드 주석, 샘플 화면 문구)는 모두 영어이고, README와 TechnicalNotes 본문은 한국어입니다.
-
-## 측정 재현
-
-- **Mesh, Editor:** `Tools > OptimizeTool > Benchmark > Build Scale Benchmark Scene`으로 씬을 만들고 Play한 뒤 `Capture Editor Play Mode`를 실행합니다. Console에 나온 폴더를 `_OptimizeTool` 폴더에서 `python3 Docs/Performance/analyze_benchmark.py --output <폴더>/summary.json <폴더>`로 요약합니다(Windows에서는 `python3` 대신 `python`이나 `py -3`). 요약 파일을 `Assets` 아래에 쓰면 Unity가 에셋으로 가져오므로 캡처 폴더에 둡니다. 규모는 Play 중 `Q/E`로 바꿉니다.
-- **Mesh, Player:** `Build macOS Development Player`(macOS 타깃, Apple Silicon)로 빌드한 앱을 `Docs/Performance/run_player_benchmark.py`로 돌리고 `summarize_player_benchmark.py`로 요약합니다. 실행 스크립트는 macOS에서만 돌고, 요약 스크립트는 OS를 가리지 않습니다. 조건과 결과 형식은 TechnicalNotes의 [벤치마크](Docs/TechnicalNotes.md#벤치마크)에 있습니다.
-- **GPU, Player:** `Build GPU Benchmark Scene`과 `Build macOS GPU Benchmark Player`로 만든 앱을 `Docs/Performance/run_gpu_benchmark_suite.py --app <앱> --output <폴더>`로 돌립니다. macOS Command Line Tools가 필요하며, 절차는 같은 절에 있습니다.
-- **물리 대 재생:** `Tools > OptimizeTool > Benchmark > Measure Physics vs Playback`을 실행합니다(약 30초, Play Mode에 들어갔다 나옵니다).

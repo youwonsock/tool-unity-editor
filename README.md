@@ -5,6 +5,7 @@ Unity 게임에서 반복해서 부딪히는 세 가지 비용(많은 주체의 
 | 항목 | 내용 |
 | --- | --- |
 | 개발 | 유원석 (You Won Sock) · [GitHub](https://github.com/youwonsock) · qazwsx233434@gmail.com |
+| 개발 형태 | 1인 개발, 2026.08 ~ 2026.12 |
 | 환경 | Unity 2023.2.20f1, C#, URP (샘플 표시) |
 | 기술 | Burst·Job System, Physics 묶음 조회(`RaycastCommand`), Editor 확장(Inspector·Scene View·에셋 저장), Unity Test Framework |
 | 테스트 | FlowField 312개, TransformPath 324개, OptimizeTool 73개 |
